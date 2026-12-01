@@ -315,20 +315,93 @@ func nextRoutingPoint(leg *Leg, nextOrd int, alongOf func(RoutingPoint) (float64
 		if rp.AfterOrd >= nextOrd {
 			continue // after the next stop: a later one's business
 		}
-		passed := false
-		for _, c := range leg.Checkpoints {
-			if c.Ord > rp.AfterOrd && (c.ArrivedAt != "" || c.SkippedAt != "") {
-				passed = true
-			}
-		}
-		if !passed && haveAlong {
-			if a, ok := alongOf(rp); ok && a <= posAlong+0.5 {
-				passed = true
-			}
-		}
-		if !passed {
+		if !hudRoutingPassed(leg, rp, alongOf, posAlong, haveAlong) {
 			return &leg.RoutingPoints[i]
 		}
 	}
 	return nil
+}
+
+// hudRoutingPassed is the driver screen's rule for a passed routing point: a
+// stop after it is arrived at or skipped, or the car's progress along the leg
+// is at it. nextRoutingPoint and the screen's waypoint list both ask it.
+func hudRoutingPassed(leg *Leg, rp RoutingPoint, alongOf func(RoutingPoint) (float64, bool), posAlong float64, haveAlong bool) bool {
+	if routingPassedByStamps(leg, rp) {
+		return true
+	}
+	if haveAlong {
+		if a, ok := alongOf(rp); ok && a <= posAlong+0.5 {
+			return true
+		}
+	}
+	return false
+}
+
+// routingPassedByStamps: a stop after the point is arrived at or skipped.
+func routingPassedByStamps(leg *Leg, rp RoutingPoint) bool {
+	for _, c := range leg.Checkpoints {
+		if c.Ord > rp.AfterOrd && (c.ArrivedAt != "" || c.SkippedAt != "") {
+			return true
+		}
+	}
+	return false
+}
+
+// waypointView is a routing point as a page lists or draws it. A person reads
+// it as a Waypoint, a point that aids routing (naming-roadtrip-a-stop-is-where-
+// we-sleep-a-milestone-marks-progress-and-a-waypoint-aids-routing): never a
+// stop, never a check-in. Its coordinate is the one the store holds. Passed
+// says the car has gone by it.
+type waypointView struct {
+	Name    string  `json:"name"`
+	LegSlug string  `json:"leg_slug"`
+	LegOrd  int     `json:"leg"`
+	After   int     `json:"after"`
+	Lat     float64 `json:"lat"`
+	Lng     float64 `json:"lng"`
+	Passed  bool    `json:"passed"`
+}
+
+// routingShown is which of a ride's routing points a viewer may be shown. A
+// point is a public place by the rule it was written under (checkRouting,
+// AddRoutingPoint); for anyone but the trip-keeper, one that falls at or
+// beside a private place now (a stop made private after it was added) is left
+// out by that same zone rule, so no page or answer names it or carries it.
+func routingShown(legs []Leg, keeper bool) func(RoutingPoint) bool {
+	if keeper {
+		return func(RoutingPoint) bool { return true }
+	}
+	privates := fuzzedOf(rideCheckpoints(legs))
+	return func(rp RoutingPoint) bool { return !inPrivateZoneOf(rp.Lat, rp.Lng, rp.Name, privates) }
+}
+
+// rideWaypoints is every routing point of the ride a viewer may be shown, in
+// order along each leg, each passed or ahead by the Ride page's rule
+// (routingAhead: the stamps, or the car's furthest held position).
+func rideWaypoints(legs []Leg, held []Post, show func(RoutingPoint) bool) []waypointView {
+	out := []waypointView{}
+	for i := range legs {
+		leg := &legs[i]
+		ahead := map[int64]bool{}
+		for _, rp := range routingAhead(leg, held) {
+			ahead[rp.ID] = true
+		}
+		for _, rp := range leg.RoutingPoints {
+			if !show(rp) {
+				continue
+			}
+			out = append(out, waypointView{Name: rp.Name, LegSlug: leg.Slug, LegOrd: leg.Ord, After: rp.AfterOrd,
+				Lat: rp.Lat, Lng: rp.Lng, Passed: !ahead[rp.ID]})
+		}
+	}
+	return out
+}
+
+// waypointsAfter groups waypoints by the stop they follow, for the stop list.
+func waypointsAfter(ws []waypointView) map[int][]waypointView {
+	out := map[int][]waypointView{}
+	for _, w := range ws {
+		out[w.After] = append(out[w.After], w)
+	}
+	return out
 }

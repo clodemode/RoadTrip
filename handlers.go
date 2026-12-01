@@ -1110,13 +1110,16 @@ type mapJS struct {
 	Sights      []sightJS `json:"sights"`
 	Posts       []postJS  `json:"posts"`
 	Pins        []pinJS   `json:"pins"`
+	// Waypoints are the routing points the viewer may be shown, drawn as
+	// small markers: places to drive through, never stops (routing.go).
+	Waypoints []waypointView `json:"waypoints"`
 }
 
 // buildMap takes tracks rather than deriving them: they are computed over the
 // whole ride (a leg's origin sits on the leg before it) while this is called
 // with one leg on a leg page. planned is plannedStarts over the same ride.
 func buildMap(legs []Leg, posts []Post, tracks map[int64][][]float64, planned map[int64]bool) mapJS {
-	m := mapJS{Legs: []legJS{}, Tracks: []trackJS{}, Checkpoints: []cpJS{}, Sights: []sightJS{}, Posts: []postJS{}, Pins: []pinJS{}}
+	m := mapJS{Legs: []legJS{}, Tracks: []trackJS{}, Checkpoints: []cpJS{}, Sights: []sightJS{}, Posts: []postJS{}, Pins: []pinJS{}, Waypoints: []waypointView{}}
 	for _, l := range legs {
 		m.Legs = append(m.Legs, legJS{ID: l.ID, Ord: l.Ord, Slug: l.Slug, Name: l.Name, Date: l.Date,
 			Color: legColor(l.Ord), Line: l.Line})
@@ -1210,8 +1213,13 @@ func (a *App) ridePage(w http.ResponseWriter, r *http.Request, ask *listenAsk) {
 		"NavLegID":    navLegID, "NavAddr": a.navAddresses(r),
 		"Map": withHours(buildMap(rv.Legs, posts, legTracks(rv.Legs, a.withTrail(rv.Ride.Slug, posts)), plannedStarts(rv.Legs, a.withTrail(rv.Ride.Slug, posts))), bars)}
 	a.lookingAt(r, data, viewed)
+	// The waypoints: listed between the stops and drawn on the map. Anyone
+	// but the trip-keeper is shown none at or beside a private place.
+	ways := rideWaypoints(rv.Legs, a.withTrail(rv.Ride.Slug, posts), routingShown(rv.Legs, a.isDriver(r) && viewed == a.activeSlug()))
+	data["WaysAfter"] = waypointsAfter(ways)
 	if m, ok := data["Map"].(mapJS); ok {
 		m.Pins = a.mapPins(rv.Ride.Slug, nil)
+		m.Waypoints = ways
 		data["Map"] = m
 	}
 	if data["LookingAt"] != nil {

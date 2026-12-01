@@ -242,6 +242,18 @@
       setText('hud-via-name', h.via || '');
       via.hidden = !(nav && h.via);
     }
+    var ways = $('hud-ways');
+    if (ways) {
+      var list = h.waypoints || [];
+      while (ways.firstChild) ways.removeChild(ways.firstChild);
+      list.forEach(function (w) {
+        var li = document.createElement('li');
+        li.className = w.passed ? 'passed' : 'ahead';
+        li.textContent = 'Waypoint ' + w.name + ' \u00b7 ' + (w.passed ? 'passed' : 'ahead');
+        ways.appendChild(li);
+      });
+      ways.hidden = !(h.drive_started && list.length);
+    }
     paintStopRow(h);
     paintChips(h);
   }

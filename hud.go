@@ -77,6 +77,9 @@ type hudView struct {
 	// NavTo is where the links above go, as the Waze button says it
 	// (stopNavLabel / viaNavLabel).
 	NavTo string `json:"nav_to,omitempty"`
+	// Waypoints are the leg's routing points in order, each passed or ahead,
+	// listed under the next stop: places to drive through, never stops.
+	Waypoints []hudWaypoint `json:"waypoints,omitempty"`
 	// NavNone is true when the next stop has no navigation target (no address
 	// on file, no navigate-by-point mark): the links above are empty and the
 	// screen says so in words (navstop.go).
@@ -106,6 +109,12 @@ type hudView struct {
 	Tracks *tracksView `json:"tracks,omitempty"`
 	// Resume is the signed-in user's RoadTracks resume point, under 12 hours old.
 	Resume *resumeView `json:"resume,omitempty"`
+}
+
+// hudWaypoint is one of the leg's waypoints as the driver screen lists it.
+type hudWaypoint struct {
+	Name   string `json:"name"`
+	Passed bool   `json:"passed"`
 }
 
 func hudMiles(mi float64) string { return strconv.Itoa(int(math.Round(mi))) + " mi" }
@@ -314,6 +323,16 @@ func buildHUDFor(ride *Ride, legs []Leg, now time.Time, lat, lng *float64, movin
 				break
 			}
 		}
+	}
+	// The leg's waypoints, in order, passed or ahead by the rule the links
+	// follow (hudRoutingPassed), so the list and Navigate never disagree.
+	alongOf := func(r RoutingPoint) (float64, bool) {
+		a, _, _, ok := alongLine(leg.Line, r.Lat, r.Lng)
+		return a, ok
+	}
+	for _, rp := range leg.RoutingPoints {
+		h.Waypoints = append(h.Waypoints, hudWaypoint{Name: rp.Name,
+			Passed: hudRoutingPassed(leg, rp, alongOf, posAlong, haveLine && haveBase)})
 	}
 	return h
 }

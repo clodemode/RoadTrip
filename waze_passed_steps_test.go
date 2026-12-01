@@ -39,7 +39,7 @@ type wazePassedWorld struct {
 
 // registerWazePassedSteps adds this feature's steps to the routing world, whose
 // steps for the routing fixture and arrivals it shares.
-func registerWazePassedSteps(sc *godog.ScenarioContext, rw *routingWorld) {
+func registerWazePassedSteps(sc *godog.ScenarioContext, rw *routingWorld) *wazePassedWorld {
 	p := &wazePassedWorld{w: rw}
 	sc.Before(func(ctx context.Context, _ *godog.Scenario) (context.Context, error) {
 		*p = wazePassedWorld{w: rw}
@@ -103,6 +103,7 @@ func registerWazePassedSteps(sc *godog.ScenarioContext, rw *routingWorld) {
 		}
 		return nil
 	})
+	return p
 }
 
 func (p *wazePassedWorld) push(file, slug string) error {

@@ -122,6 +122,17 @@
       </span>
     </li>{{end}}
 
+{{/* A waypoint between the stops (routing.go): a place to drive through,
+     named, passed or ahead. Never a stop: no check-in, no mark, no time. */}}
+{{define "waypoint_row"}}<li class="cp waypoint{{if .Passed}} passed{{end}}" data-waypoint="{{.Name}}" style="--leg:{{legColor .LegOrd}}">
+      <span class="cp-n" aria-hidden="true">&middot;</span>
+      <span class="cp-main">
+        <span class="cp-name">{{.Name}}</span>
+        <span class="cp-label muted">Waypoint, to drive through</span>
+      </span>
+      <span class="cp-time"><span class="muted waypoint-state">{{if .Passed}}Passed{{else}}Ahead{{end}}</span></span>
+    </li>{{end}}
+
 {{define "post_card"}}
 <article class="post card kind-{{.Kind}}" id="post-{{.ID}}">
   {{$pid := .ID}}{{with .Photo}}
