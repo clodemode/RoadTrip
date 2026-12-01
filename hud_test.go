@@ -42,7 +42,9 @@ func TestHUDFallsBackToThePlanByDate(t *testing.T) {
 	d, _ := time.ParseInLocation("2006-01-02", leg.Date, loc)
 	now := d.Add(12 * time.Hour)
 	h := buildHUD(rv.Ride, rv.Legs, now, nil, nil, false)
-	if h.Source != "plan" || h.DayN != 2 || h.LegSlug != leg.Slug || h.DayTotal != len(rv.Legs) {
+	// The total is calendar days, first travel day to last, not a count of
+	// legs; the seed drives one leg a day, so the two agree here.
+	if h.Source != "plan" || h.DayN != 2 || h.LegSlug != leg.Slug || h.DayTotal != calendarOf(rv.Legs).total || h.DayTotal != len(rv.Legs) {
 		t.Fatalf("plan fallback: %+v", h)
 	}
 	if !h.HasNext || h.Waze == "" || !strings.HasPrefix(h.Waze, "https://waze.com/ul?") {

@@ -33,6 +33,7 @@ func TestFeatures(t *testing.T) {
 				initChesterAnswerScenarios(t, sc)
 				initChesterPodcastScenarios(t, sc)
 				initDayBadgeScenarios(sc)
+				initDayCountScenarios(sc)
 				initDriveTracksScenarios(t, sc)
 				initStartButtonScenarios(sc)
 				initRoadtracksPlayerScenarios(t, sc)
