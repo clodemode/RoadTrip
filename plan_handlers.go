@@ -243,7 +243,12 @@ const planResultAnchor = "#plan-result"
 func fmtMiles(v float64) string { return strconv.FormatFloat(v, 'f', 1, 64) }
 
 func (a *App) planPage(w http.ResponseWriter, r *http.Request) {
-	st, err := a.loadPlan()
+	shown := a.shownSlug(r)
+	if shown == "" {
+		http.NotFound(w, r)
+		return
+	}
+	st, err := a.loadPlanSlug(shown)
 	if err != nil {
 		log.Printf("ERROR plan: %v", err)
 		http.Error(w, "the plan could not be read", http.StatusInternalServerError)
@@ -279,7 +284,12 @@ func (a *App) planPage(w http.ResponseWriter, r *http.Request) {
 // saved plan, or for whatever selection the query asks about. It answers the
 // question "what would that choice cost" without changing anything.
 func (a *App) planJSON(w http.ResponseWriter, r *http.Request) {
-	st, err := a.loadPlan()
+	shown := a.shownSlug(r)
+	if shown == "" {
+		http.NotFound(w, r)
+		return
+	}
+	st, err := a.loadPlanSlug(shown)
 	if err != nil {
 		log.Printf("ERROR plan: %v", err)
 		http.Error(w, "the plan could not be read", http.StatusInternalServerError)
@@ -656,8 +666,9 @@ func (a *App) ridesJSON(w http.ResponseWriter, r *http.Request) {
 	}
 	type row struct {
 		RideCensus
-		Active   bool `json:"active"`
-		TripFile bool `json:"trip_file"`
+		Active     bool   `json:"active"`
+		TripFile   bool   `json:"trip_file"`
+		Visibility string `json:"visibility"`
 	}
 	active := a.activeSlug()
 	out := []row{}
@@ -667,7 +678,7 @@ func (a *App) ridesJSON(w http.ResponseWriter, r *http.Request) {
 			_, err := os.Stat(tripPath(a.dataDir, c.Slug))
 			hasFile = err == nil
 		}
-		out = append(out, row{RideCensus: c, Active: c.Slug == active, TripFile: hasFile})
+		out = append(out, row{RideCensus: c, Active: c.Slug == active, TripFile: hasFile, Visibility: a.rideVisibility(c.Slug)})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"active": active, "fallback": a.rideSlug, "rides": out})
 }

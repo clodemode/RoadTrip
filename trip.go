@@ -265,6 +265,9 @@ func checkTrip(raw []byte) (string, error) {
 	if err := checkPlan(sd); err != nil {
 		return "", err
 	}
+	if _, err := docVisibility(raw); err != nil {
+		return "", err
+	}
 	for _, l := range sd.Legs {
 		if l.Date == "" {
 			return "", fmt.Errorf("leg %d has no date and none can be derived", l.Ord)
@@ -347,9 +350,21 @@ func applyTrip(store *Store, raw []byte, slug string) (created bool, n RefreshCo
 	if err := checkPlan(sd); err != nil {
 		return false, n, nil, err
 	}
+	vis, err := docVisibility(raw)
+	if err != nil {
+		return false, n, nil, err
+	}
 	created, n, err = store.ApplyPlan(sd)
 	if err != nil {
 		return created, n, sd, err
+	}
+	// The ride's visibility (ride_visibility.go): stored when the document
+	// says it, and left as it is when the document says nothing, so a re-push
+	// never opens a private ride.
+	if vis != "" {
+		if err := store.setRideVisibility(slug, vis); err != nil {
+			return created, n, sd, err
+		}
 	}
 	// The stops the document marks "nav": "point" (navstop.go). Kept by name,
 	// so a route choice that renumbers stops keeps the mark with its stop.

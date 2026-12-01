@@ -75,6 +75,7 @@ func TestFeatures(t *testing.T) {
 				initNavigableScenarios(t, sc)
 				initSocialCardScenarios(t, sc)
 				initTravellerProfileScenarios(t, sc)
+				initPrivateRideScenarios(t, sc)
 			}()
 		},
 		Options: &godog.Options{

@@ -133,7 +133,7 @@ func pageHead(name string, data map[string]any, rideName string) (string, []crum
 // chrome fills the template data the banner, the strip and the page head read.
 func (a *App) chrome(r *http.Request, name string, data map[string]any, authed, driver bool) {
 	active, started, finished := false, false, false
-	if rv, err := a.loadRide(); err == nil {
+	if rv, err := a.loadRideSlug(a.shownSlug(r)); err == nil {
 		active = rideActive(rv.Legs)
 		finished = rideFinished(rv.Legs)
 		started = driveStarted(rv.Legs)

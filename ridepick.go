@@ -110,6 +110,9 @@ func (a *App) allRideChoices() []rideChoice {
 // the current trip and past trips to anyone, a next trip only to a signed-in
 // user who may ride it (an admin may ride every trip).
 func (a *App) mayLookAt(r *http.Request, c rideChoice) bool {
+	if !a.mayView(r, c.Slug) {
+		return false // a private ride is not there for this request at all
+	}
 	if c.When != whenNext {
 		return true
 	}
@@ -121,17 +124,17 @@ func (a *App) mayLookAt(r *http.Request, c rideChoice) bool {
 // may not look at is treated exactly like a slug that does not exist, so the
 // answer never says that a next trip is there.
 func (a *App) viewedSlug(r *http.Request) string {
-	active := a.activeSlug()
+	shown := a.shownSlug(r)
 	want := r.URL.Query().Get("ride")
-	if want == "" || want == active || !validSlug(want) {
-		return active
+	if want == "" || want == shown || !validSlug(want) {
+		return shown
 	}
 	for _, c := range a.allRideChoices() {
 		if c.Slug == want && a.mayLookAt(r, c) {
 			return want
 		}
 	}
-	return active
+	return shown
 }
 
 // ridePick is the look-at picker for this request, grouped. nil when there is
@@ -211,5 +214,11 @@ func (a *App) lookingAt(r *http.Request, data map[string]any, viewed string) {
 			data["LookingAt"] = c
 			return
 		}
+	}
+	// A ride with no trip file on the volume (an embedded one) standing in
+	// for a private ride the site shows: a record of a past trip.
+	if rd, err := a.store.Ride(viewed); err == nil {
+		data["LookingAt"] = rideChoice{Slug: rd.Slug, Name: rd.Name, StartDate: rd.StartDate,
+			Topology: rd.Topology(), When: whenPast, Selected: true}
 	}
 }

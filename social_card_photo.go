@@ -74,10 +74,20 @@ func (s photoStrip) alt() string {
 }
 
 // visitorPhoto is the one rule for which photo a visitor may open: a post with
-// a photo, on a leg of the ride the site shows. The photo page and its card
+// a photo, on a leg of the ride a visitor is shown (visitorSlug: the ride the
+// site shows, or the public ride that stands in for a private one). The photo page and its card
 // both ask here.
 func (a *App) visitorPhoto(id int64) (*Post, *rideView, bool) {
-	rv, err := a.loadRide()
+	return a.photoIn(a.visitorSlug(), id)
+}
+
+// photoIn is visitorPhoto for the ride slug a request is shown (shownSlug):
+// "" (no ride may be shown) is no photo.
+func (a *App) photoIn(slug string, id int64) (*Post, *rideView, bool) {
+	if slug == "" {
+		return nil, nil, false
+	}
+	rv, err := a.loadRideSlug(slug)
 	if err != nil {
 		return nil, nil, false
 	}

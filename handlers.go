@@ -140,8 +140,10 @@ func (a *App) routes() http.Handler {
 		cacheControl(noIndex(http.FileServer(http.FS(sub))), "public, max-age=31536000, immutable")))
 	// Media paths are content-addressed (sha256 prefix), so they are immutable
 	// by construction and can be cached as hard as the static assets.
-	mux.Handle("GET /media/", http.StripPrefix("/media/",
-		cacheControl(noIndex(http.FileServer(http.Dir(a.mediaDir))), "public, max-age=31536000, immutable")))
+	// A private ride's photo files answer only to someone who may see that
+	// ride (ride_visibility.go).
+	mux.Handle("GET /media/", a.mediaGate(http.StripPrefix("/media/",
+		cacheControl(noIndex(http.FileServer(http.Dir(a.mediaDir))), "public, max-age=31536000, immutable"))))
 
 	// robots.txt answers even while the site is private, so a crawler that
 	// arrives early is told what not to take rather than handed a redirect to
@@ -247,6 +249,7 @@ func (a *App) routes() http.Handler {
 	// Driving now: the departure stamped at the tap (departure.go).
 	mux.Handle("POST /driver/ride/depart", a.requireRide(a.rideDepart))
 	mux.Handle("POST /driver/ride/{slug}/delete", a.requireKeeper(a.rideDelete))
+	mux.Handle("POST /driver/ride/{slug}/visibility", a.requireKeeper(a.rideVisibilitySet))
 	mux.Handle("GET /driver/rides.json", a.requireKeeper(a.ridesJSON))
 	mux.Handle("POST /driver/plan", a.requireRide(a.planSave))
 	mux.Handle("POST /driver/routing", a.requireRide(a.routingAdd))
@@ -566,14 +569,17 @@ func (a *App) render(w http.ResponseWriter, r *http.Request, name string, data m
 	// PageLeg picks the southwest palette and the horizon band: the body's
 	// data-leg attribute. Pages that have no leg of their own (sign-in) take
 	// the first leg, which doubles as the ride's overall look.
+	// A page with no ride of its own (sign-in) wears the ride this request
+	// may see: never a private ride to a visitor (ride_visibility.go).
+	shown := a.shownSlug(r)
 	if _, ok := data["PageLeg"]; !ok {
 		data["PageLeg"] = ""
-		if legs, err := a.store.Legs(a.activeSlug()); err == nil && len(legs) > 0 {
+		if legs, err := a.store.Legs(shown); shown != "" && err == nil && len(legs) > 0 {
 			data["PageLeg"] = legs[0].Slug
 		}
 	}
 	if _, ok := data["Ride"]; !ok {
-		if ride, err := a.store.Ride(a.activeSlug()); err == nil {
+		if ride, err := a.store.Ride(shown); shown != "" && err == nil {
 			data["Ride"] = ride
 		} else {
 			data["Ride"] = &Ride{Name: "Roadtrip"}
@@ -1069,13 +1075,23 @@ func (a *App) index(w http.ResponseWriter, r *http.Request) { a.ridePage(w, r, n
 // ridePage is the Ride page. ask is nil for "/", and what a Listen Inn address
 // asks for otherwise (listeninn.go).
 func (a *App) ridePage(w http.ResponseWriter, r *http.Request, ask *listenAsk) {
-	viewed := a.activeSlug()
+	viewed := a.shownSlug(r)
 	if ask == nil {
 		viewed = a.viewedSlug(r)
 	}
+	if viewed == "" {
+		// The ride the site shows is private and no public ride stands in
+		// for it: a plain page that names nothing (ride_visibility.go).
+		if ask != nil {
+			http.NotFound(w, r)
+			return
+		}
+		plainPage(w)
+		return
+	}
 	rv, err := a.loadRideSlug(viewed)
 	if err != nil {
-		http.Error(w, "ride "+a.activeSlug()+" is not seeded", http.StatusNotFound)
+		http.Error(w, "the ride is not seeded", http.StatusNotFound)
 		return
 	}
 	posts, err := a.store.Posts(rv.Ride.Slug, 0)
@@ -1329,7 +1345,7 @@ type legPhotos struct {
 }
 
 func (a *App) photos(w http.ResponseWriter, r *http.Request) {
-	rv, err := a.loadRide()
+	rv, err := a.loadRideSlug(a.shownSlug(r))
 	if err != nil {
 		http.NotFound(w, r)
 		return
@@ -3655,7 +3671,7 @@ func (a *App) photoView(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	post, rv, ok := a.visitorPhoto(id)
+	post, rv, ok := a.photoIn(a.shownSlug(r), id)
 	if !ok {
 		http.NotFound(w, r)
 		return
@@ -3682,7 +3698,7 @@ func (a *App) photoView(w http.ResponseWriter, r *http.Request) {
 	data := map[string]any{
 		"Title": title, "Description": desc, "Ride": rv.Ride, "PageLeg": post.LegSlug,
 		"P": post, "Photo": post.Photo, "PrevID": prev, "NextID": next}
-	if a.siteURL != "" && !a.sitePrivate {
+	if a.siteURL != "" && !a.sitePrivate && !a.ridePrivate(rv.Ride.Slug) {
 		if img, alt, ok := a.photoCardAddress(post, rv); ok {
 			data["SocialImage"] = socialImage{URL: img, Alt: alt, Type: "image/jpeg"}
 		}

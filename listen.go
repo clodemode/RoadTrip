@@ -95,7 +95,7 @@ func (a *App) tracksAudio(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ref, ok := a.store.PlayOf(a.activeSlug(), r.PathValue("id"))
-	if !ok {
+	if !ok || !a.mayView(r, a.activeSlug()) {
 		listenText(w, http.StatusNotFound, "That track is not on this trip's list.")
 		return
 	}

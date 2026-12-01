@@ -144,7 +144,10 @@ func (a *App) nowPlayingFor(ride string, now time.Time) *tracksDoc {
 
 // tracksJSON: GET /tracks.json, open to a visitor like the home page.
 func (a *App) tracksJSON(w http.ResponseWriter, r *http.Request) {
-	doc := a.nowPlayingFor(a.activeSlug(), time.Now())
+	var doc *tracksDoc
+	if active := a.activeSlug(); a.mayView(r, active) {
+		doc = a.nowPlayingFor(active, time.Now())
+	}
 	if doc == nil {
 		doc = &tracksDoc{Tracks: []playView{}, Listen: a.listenOn()}
 	}
