@@ -204,6 +204,15 @@ body.rt-map-lock { overflow: hidden; }
 .cp-main { display: flex; flex-direction: column; min-width: 0; }
 .cp-name { font-weight: 600; overflow-wrap: anywhere; }
 .cp-label { font-size: .8rem; }
+/* A waypoint between the stops: a smaller row, a dot for a number, no tools. */
+.cp.waypoint { padding: .3rem .8rem; border-left-style: dashed; font-size: .9rem; }
+.cp.waypoint .cp-n { min-width: 16px; height: 16px; background: #fff; color: #374151; border: 2px solid var(--leg); }
+.cp.waypoint .cp-name { font-weight: 500; }
+.cp.waypoint.passed .cp-n { background: var(--leg); }
+.hud-ways { list-style: none; margin: .2rem 0 0; padding: 0; font-size: .8rem; color: #374151; }
+.hud-ways li.passed { color: #6b7280; text-decoration: line-through; }
+.waypoint-dot span { display: block; box-sizing: border-box; width: 12px; height: 12px; border-radius: 50%;
+  background: #fff; border: 2px dashed #374151; }
 .cp-time { grid-column: 2; display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; font-size: .82rem;
   font-variant-numeric: tabular-nums; }
 .arrived-at { color: var(--rt-ok); font-weight: 600; }

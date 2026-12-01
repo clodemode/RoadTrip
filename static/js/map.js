@@ -188,6 +188,17 @@
     place('pins', dot);
   });
 
+  /* --- waypoints (routing.go): small dashed dots on the route, never stops --- */
+  var wayLayer = L.layerGroup().addTo(map);
+  (data.waypoints || []).forEach(function (w) {
+    if (typeof w.lat !== 'number' || typeof w.lng !== 'number') return;
+    L.marker([w.lat, w.lng], {
+      icon: L.divIcon({ className: 'waypoint-dot', iconSize: [12, 12], iconAnchor: [6, 6], html: '<span></span>' }),
+      keyboard: false, zIndexOffset: 400
+    }).addTo(wayLayer).bindPopup('<div class="popup"><h3>' + esc(w.name) + '</h3><p>Waypoint, to drive through</p><p class="muted">' +
+      (w.passed ? 'Passed' : 'Ahead') + '</p></div>');
+  });
+
   /* Music, Photos, Notes and Pins: plain buttons in place of a layers menu. The route has none. */
   RTMap.toggles(map, [['music', 'Music'], ['photos', 'Photos'], ['notes', 'Notes'], ['pins', 'Pins']].map(function (k) {
     return { key: k[0], label: k[1], set: function (on) {

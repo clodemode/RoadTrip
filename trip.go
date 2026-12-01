@@ -510,6 +510,9 @@ type planDoc struct {
 	Options      []tripOption `json:"options"`
 	Legs         []planLeg    `json:"legs"`
 	Checkpoints  []planCP     `json:"checkpoints"`
+	// Waypoints are the store's routing points for the viewer, by road
+	// (planWaypoints); the page's map draws those on a road the plan takes.
+	Waypoints []planWaypoint `json:"waypoints"`
 }
 
 // publishPlan turns a raw trip document into the one the planner may show.
@@ -524,7 +527,7 @@ func publishPlan(raw []byte) (*planDoc, error) {
 	}
 	doc := &planDoc{Ride: base.Ride.Slug, Name: base.Ride.Name, StartDate: base.Ride.StartDate,
 		AvgMPH: base.AvgMPH, LongDayHours: base.LongDayHours, Options: base.Options,
-		Legs: []planLeg{}, Checkpoints: []planCP{}}
+		Legs: []planLeg{}, Checkpoints: []planCP{}, Waypoints: []planWaypoint{}}
 	if doc.Options == nil {
 		doc.Options = []tripOption{}
 	}
@@ -640,7 +643,7 @@ func fracAlong(pts [][2]float64, lat, lng float64) float64 {
 
 func planFromStore(ride *Ride, legs []Leg) *planDoc {
 	doc := &planDoc{Ride: ride.Slug, Name: ride.Name, StartDate: ride.StartDate,
-		Options: []tripOption{}, Legs: []planLeg{}, Checkpoints: []planCP{}}
+		Options: []tripOption{}, Legs: []planLeg{}, Checkpoints: []planCP{}, Waypoints: []planWaypoint{}}
 	for i, l := range legs {
 		doc.Legs = append(doc.Legs, planLeg{Ord: l.Ord, Day: i + 1, Slug: l.Slug, Name: l.Name,
 			Hint: l.RouteHint, Miles: l.EstMiles, Hours: l.EstHours, Travel: l.Travel, Date: l.Date,
@@ -717,6 +720,21 @@ type planDay struct {
 	// Milestones are the places passed on the way that day, in driving order,
 	// each with the hour it comes at. The night's end is not one of them.
 	Milestones []planMilestone `json:"milestones"`
+	// Waypoints are the routing points stored on the day's roads, in order:
+	// places to drive through, never stops and never counted as milestones.
+	Waypoints []planWaypoint `json:"waypoints"`
+}
+
+// planWaypoint is a routing point the store holds on a road of the plan. It
+// comes out of the store (never the document), so a road the plan did not
+// take carries none, and it has been through routingShown for the viewer.
+type planWaypoint struct {
+	Name    string  `json:"name"`
+	Leg     int     `json:"leg"`
+	LegSlug string  `json:"leg_slug"`
+	After   int     `json:"after"`
+	Lat     float64 `json:"lat"`
+	Lng     float64 `json:"lng"`
 }
 
 type planMilestone struct {
@@ -825,8 +843,14 @@ func (d *planDoc) summarize(choices map[string]string, start string) planSummary
 	for i := range s.Days {
 		day := &s.Days[i]
 		day.Milestones = []planMilestone{}
+		day.Waypoints = []planWaypoint{}
 		prior := 0.0 // hours driven on earlier legs of the day
 		for _, l := range dayLegs[day.Day] {
+			for _, w := range d.Waypoints {
+				if w.LegSlug == l.Slug {
+					day.Waypoints = append(day.Waypoints, w)
+				}
+			}
 			legHours := l.hoursAt(d.AvgMPH)
 			for _, c := range s.Checkpoints {
 				if c.Leg != l.Ord || c.Ord == startOrd || c.Terminal || c.Precision == precisionFuzzed || strings.TrimSpace(c.Name) == "" {

@@ -67,7 +67,8 @@
 <section class="dayend card" aria-labelledby="dayend-h">
   <div class="card-body">
   <h2 id="dayend-h" class="dayend-h">Day's end{{if .Multi}} &middot; d{{.LegOrd}}{{end}}: {{.Name}}</h2>
-  {{if .ViaFirst}}<p class="dayend-via">Waze and Apple Maps go to {{.ViaFirst}} first and move on once you pass it. Google Maps carries {{if gt (len .Via) 1}}every stop ahead{{else}}it{{end}} on the way to {{.Name}}.</p>{{end}}
+  {{if .ViaFirst}}<p class="dayend-via nav-first"><b>Navigate goes to {{.ViaFirst}} first.</b></p>
+  <p class="dayend-via">Waze and Apple Maps go to {{.ViaFirst}} first and move on once you pass it. Google Maps carries {{if gt (len .Via) 1}}every stop ahead{{else}}it{{end}} on the way to {{.Name}}.</p>{{end}}
   <p class="dayend-nav">
     {{if .NoAddr}}<span class="no-address muted">No address on file</span>{{else}}
     <a class="btn btn-primary" href="{{.Waze}}" rel="noopener">Navigate in Waze <span class="nav-to">to {{.NavTo}}</span></a>
@@ -103,6 +104,7 @@
   <ol class="cp-list">
   {{range $leg := .Legs}}{{range .Checkpoints}}
     {{template "stop_row" (row . $leg.Ord $.Driver $.ChesterOn $.NextID false $.NavLegID $.DriveStarted $.NavAddr)}}
+    {{range index $.WaysAfter .Ord}}{{template "waypoint_row" .}}{{end}}
   {{end}}{{end}}
   </ol>
 </section>

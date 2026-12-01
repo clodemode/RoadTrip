@@ -255,6 +255,7 @@ func (a *App) planPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	choices, start, _ := st.requested(r.URL.Query(), false)
+	st.Doc.Waypoints = a.planWaypoints(r, st.Ride.Slug)
 	sum := st.Doc.summarize(choices, start)
 	page := map[string]any{
 		"doc": st.Doc, "choices": choices, "start": start,
@@ -280,6 +281,26 @@ func (a *App) planPage(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// planWaypoints is the ride's routing points as the store holds them, for
+// this viewer: anyone but the trip-keeper is shown none at or beside a private
+// place (routingShown). An unreadable ride gives none.
+func (a *App) planWaypoints(r *http.Request, slug string) []planWaypoint {
+	out := []planWaypoint{}
+	legs, err := a.store.Legs(slug)
+	if err != nil {
+		return out
+	}
+	show := routingShown(legs, a.isDriver(r) && slug == a.activeSlug())
+	for _, l := range legs {
+		for _, rp := range l.RoutingPoints {
+			if show(rp) {
+				out = append(out, planWaypoint{Name: rp.Name, Leg: l.Ord, LegSlug: l.Slug, After: rp.AfterOrd, Lat: rp.Lat, Lng: rp.Lng})
+			}
+		}
+	}
+	return out
+}
+
 // planJSON is the planner's arithmetic as data: the days and totals for the
 // saved plan, or for whatever selection the query asks about. It answers the
 // question "what would that choice cost" without changing anything.
@@ -300,6 +321,7 @@ func (a *App) planJSON(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	st.Doc.Waypoints = a.planWaypoints(r, st.Ride.Slug)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"plan":       st.Doc.summarize(choices, start),
 		"round_trip": st.Ride.RoundTrip,

@@ -203,6 +203,17 @@
             (i === 0 ? 'Start' : 'Milestone') + '</p>' + note + '</div>');
       }
     });
+    /* Waypoints (routing.go): small dashed dots on a road the plan takes,
+       places to drive through and never stops. */
+    var takenSlug = {};
+    doc.legs.forEach(function (l) { if (taken(l)) takenSlug[l.slug] = true; });
+    (doc.waypoints || []).forEach(function (w) {
+      if (!takenSlug[w.leg_slug] || typeof w.lat !== 'number' || typeof w.lng !== 'number') return;
+      L.marker([w.lat, w.lng], {
+        icon: L.divIcon({ className: 'waypoint-dot', iconSize: [12, 12], iconAnchor: [6, 6], html: '<span></span>' }),
+        keyboard: false, zIndexOffset: 400
+      }).addTo(cpLayer).bindPopup('<div class="popup"><h3>' + esc(w.name) + '</h3><p>Waypoint, to drive through</p></div>');
+    });
   }
 
   function zoomDay(day) {
