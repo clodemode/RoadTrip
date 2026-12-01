@@ -71,3 +71,11 @@ Feature: The driver screen opens on one row of the jobs done at a stop
   Scenario: On a phone the row fits inside the gutter with no sideways scroll
     Given the stylesheet is read for the stop row
     Then the stop row is a grid that wraps to three across under 400 pixels and never overflows
+
+  # 2026-12-01: the stop row, the maps-app line and the simulated-drive box sat
+  # in the HUD grid with no grid area of their own, so the grid dropped them
+  # into a spare cell: the stop row in the 76 px tool column, its buttons one
+  # letter wide. Every block placed directly in the grid names its own area.
+  Scenario: Every block of the driver screen has its own place on the screen grid
+    Given the stylesheet is read for the stop row
+    Then every block directly inside the driver screen grid names a grid area the grid declares
