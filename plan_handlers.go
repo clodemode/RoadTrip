@@ -633,7 +633,7 @@ func (a *App) rideDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	if pd, err := loadPrivate(a.dataDir); err == nil {
 		if _, ok := pd.Rides[slug]; ok || (slug == a.rideSlug && len(pd.Checkpoints) > 0) {
-			pd.setRide(slug, a.rideSlug, nil)
+			pd.dropRide(slug, a.rideSlug)
 			if err := savePrivate(a.dataDir, pd); err != nil {
 				log.Printf("ride delete: %s: the private overlay could not be rewritten: %v", slug, err)
 				http.Error(w, "the ride was deleted but its private block could not be removed", http.StatusInternalServerError)

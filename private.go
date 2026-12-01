@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -40,9 +41,18 @@ type privateCheckpoint struct {
 	For string `json:"for,omitempty"`
 }
 
-// privateRide is one ride's entries, keyed by checkpoint ord.
+// privateRide is one ride's entries, keyed by checkpoint ord, and its
+// bookings' private detail (a confirmation code, a seat), keyed by booking id.
 type privateRide struct {
 	Checkpoints map[string]privateCheckpoint `json:"checkpoints"`
+	Bookings    map[string]privateBooking    `json:"bookings,omitempty"`
+}
+
+// privateBooking is what a booking carries that only the trip-keeper sees:
+// the confirmation, the seat, a phone number, where to meet the driver.
+type privateBooking struct {
+	Detail string `json:"detail"`
+	Notes  string `json:"notes,omitempty"`
 }
 
 type privateData struct {
@@ -50,6 +60,9 @@ type privateData struct {
 	Checkpoints map[string]privateCheckpoint `json:"checkpoints"`
 	// Rides holds every other ride's block, by slug.
 	Rides map[string]privateRide `json:"rides,omitempty"`
+	// Bookings is only ever read from a pushed one-ride block (privatePushRide);
+	// a booking's detail is stored under its ride in Rides, never up here.
+	Bookings map[string]privateBooking `json:"bookings,omitempty"`
 }
 
 // loadPrivate returns the overlay, or an empty one when the file is absent.
@@ -81,30 +94,65 @@ func (pd privateData) forRide(slug, firstRide string) privateRide {
 	return privateRide{}
 }
 
-// setRide replaces one ride's block and touches no other. The first ride's
-// block stays where it has always been, at the top level, so a site with one
-// ride keeps writing the file it always wrote.
+// setRide replaces one ride's checkpoint entries and touches no other ride,
+// and none of this ride's bookings. The first ride's block stays where it has
+// always been, at the top level, so a site with one ride keeps writing the
+// file it always wrote.
 func (pd *privateData) setRide(slug, firstRide string, cps map[string]privateCheckpoint) {
 	if slug == firstRide {
 		pd.Checkpoints = cps
-		delete(pd.Rides, slug)
+		if pr, ok := pd.Rides[slug]; !ok || len(pr.Bookings) == 0 {
+			delete(pd.Rides, slug)
+		}
 		return
 	}
-	if len(cps) == 0 {
+	keep := pd.Rides[slug].Bookings
+	if len(cps) == 0 && len(keep) == 0 {
 		delete(pd.Rides, slug)
 		return
 	}
 	if pd.Rides == nil {
 		pd.Rides = map[string]privateRide{}
 	}
-	pd.Rides[slug] = privateRide{Checkpoints: cps}
+	pd.Rides[slug] = privateRide{Checkpoints: cps, Bookings: keep}
+}
+
+// setBookings replaces one ride's booking detail. The first ride (RIDE_SLUG)
+// takes none: its block is the top-level one, which predates bookings, and
+// filing one under rides would hide its checkpoints from forRide.
+func (pd *privateData) setBookings(slug, firstRide string, bs map[string]privateBooking) error {
+	if slug == firstRide {
+		if len(bs) == 0 {
+			return nil
+		}
+		return fmt.Errorf("the first ride (%s) carries no booking detail", firstRide)
+	}
+	pr := pd.Rides[slug]
+	pr.Bookings = bs
+	if len(pr.Checkpoints) == 0 && len(bs) == 0 {
+		delete(pd.Rides, slug)
+		return nil
+	}
+	if pd.Rides == nil {
+		pd.Rides = map[string]privateRide{}
+	}
+	pd.Rides[slug] = pr
+	return nil
+}
+
+// dropRide removes everything the overlay holds for one ride.
+func (pd *privateData) dropRide(slug, firstRide string) {
+	if slug == firstRide {
+		pd.Checkpoints = nil
+	}
+	delete(pd.Rides, slug)
 }
 
 // entries counts every entry in the overlay, across every ride.
 func (pd privateData) entries() int {
 	n := len(pd.Checkpoints)
 	for _, r := range pd.Rides {
-		n += len(r.Checkpoints)
+		n += len(r.Checkpoints) + len(r.Bookings)
 	}
 	return n
 }
@@ -189,7 +237,7 @@ func (pr privateRide) onPlan(legs []Leg) privateRide {
 			names[strconv.Itoa(c.Ord)] = c.Name
 		}
 	}
-	out := privateRide{Checkpoints: map[string]privateCheckpoint{}}
+	out := privateRide{Checkpoints: map[string]privateCheckpoint{}, Bookings: pr.Bookings}
 	for k, v := range pr.Checkpoints {
 		if v.For == "" || strings.EqualFold(strings.TrimSpace(v.For), names[k]) {
 			out.Checkpoints[k] = v

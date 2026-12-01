@@ -1,0 +1,37 @@
+{{template "head" .}}
+<section class="card narrow admin today">
+  <div class="card-body">
+  <h1 class="h4">Today: {{.Ride.Name}}</h1>
+  <p class="muted small">Every booking on this trip, by day, each time in its own zone. Shown only to you.</p>
+  {{if .Empty}}<p class="muted">This trip has no bookings. A trip document lists them under <code>bookings</code>.</p>{{end}}
+  {{with .Next}}
+  <div class="today-next" role="status">
+    <p class="today-next-when">Next {{$.NextIn}}</p>
+    <p class="today-next-what"><b>{{if .Verb}}{{.Verb}}: {{end}}{{.Title}}</b></p>
+    <p>{{.Clock}}{{if .UntilClock}} &rarr; {{.UntilClock}}{{end}}{{with .Where}} &middot; {{.}}{{end}}</p>
+    {{with .Detail}}<p class="today-detail">{{.}}</p>{{end}}
+    {{with .Notes}}<p class="muted small">{{.}}</p>{{end}}
+  </div>
+  {{end}}
+  {{range .Days}}
+  <h2 class="h6 today-day{{if .Today}} is-today{{end}}" id="day-{{.Date}}">{{.Label}}{{if .Today}} <span class="badge text-bg-dark">today</span>{{end}}</h2>
+  {{if .Rows}}
+  <ol class="today-list">
+    {{range .Rows}}
+    <li class="today-row state-{{.State}}" data-kind="{{.Kind}}">
+      <span class="today-clock">{{.Clock}}{{if .UntilClock}}<br><span class="muted">to {{.UntilClock}}</span>{{end}}</span>
+      <span class="today-what">
+        <span class="muted small">{{.KindLabel}}{{if eq .Status "planned"}} &middot; not booked yet{{end}}</span><br>
+        <b>{{if .Verb}}{{.Verb}}: {{end}}{{.Title}}</b>{{with .Where}}<br><span class="small">{{.}}</span>{{end}}
+        {{with .Detail}}<br><span class="today-detail small">{{.}}</span>{{end}}
+        {{with .Notes}}<br><span class="muted small">{{.}}</span>{{end}}
+      </span>
+    </li>
+    {{end}}
+  </ol>
+  {{else if .Stay}}<p class="muted small today-stay">At {{.Stay}}. Nothing booked.</p>
+  {{else}}<p class="muted small">Nothing booked.</p>{{end}}
+  {{end}}
+  </div>
+</section>
+{{template "foot" .}}
