@@ -286,6 +286,19 @@ func checkTrip(raw []byte) (string, error) {
 	if _, err := publishPlan(raw); err != nil {
 		return "", err
 	}
+	bs, err := parseBookings(raw)
+	if err != nil {
+		return "", err
+	}
+	legs := map[int]bool{}
+	for _, l := range sd.Legs {
+		legs[l.Ord] = true
+	}
+	for _, b := range bs {
+		if b.Leg != 0 && !legs[b.Leg] {
+			return "", fmt.Errorf("booking %q names leg %d, which the trip does not have", b.ID, b.Leg)
+		}
+	}
 	return sd.Ride.Slug, nil
 }
 

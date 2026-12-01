@@ -441,11 +441,22 @@ func (a *App) hudJSON(w http.ResponseWriter, r *http.Request) {
 	}
 	var pts []ll
 	var line json.RawMessage
+	flying := false
 	for _, l := range legs {
 		if l.Slug == h.LegSlug {
 			pts = legSamples(l.Line, 4, fuzzedOf(rideCheckpoints(legs)))
 			line = l.Line
+			flying = l.isFlight()
 		}
+	}
+	if flying {
+		// A flight has no road: no road weather and no traffic are asked
+		// about the points of an arc over the sea (travel.go).
+		a.hudServed(r, mode, h, lat != nil, simUsed)
+		w.Header().Set("Cache-Control", "private, no-store")
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(h)
+		return
 	}
 	// How far along the leg the car is, when the HUD has a position (a phone
 	// fix or the server-held sim); else the chips measure from the leg's start.

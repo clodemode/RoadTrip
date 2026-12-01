@@ -159,7 +159,7 @@ func (a *App) privatePushRide(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Rides != nil {
-		http.Error(w, "this path takes one ride's block, {\"checkpoints\": {…}}, not a document with rides", 400)
+		http.Error(w, "this path takes one ride's block, {\"checkpoints\": {…}, \"bookings\": {…}}, not a document with rides", 400)
 		return
 	}
 	for k := range in.Checkpoints {
@@ -178,6 +178,12 @@ func (a *App) privatePushRide(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out.setRide(slug, a.rideSlug, in.Checkpoints)
+	if in.Bookings != nil {
+		if err := out.setBookings(slug, a.rideSlug, in.Bookings); err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+	}
 	if err := savePrivate(a.dataDir, out); err != nil {
 		log.Printf("private overlay: push failed: %v", err)
 		http.Error(w, "could not write the overlay", 500)

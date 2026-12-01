@@ -237,6 +237,8 @@ func (a *App) routes() http.Handler {
 	mux.Handle("POST /driver/private/ride/{slug}", a.requireKeeper(a.privatePushRide))
 	// Where every Navigate link will go, before the drive (navigable.go).
 	mux.Handle("GET /driver/ready", a.requireRide(a.readyPage))
+	// The bookings by day, the next one first (travel.go).
+	mux.Handle("GET /driver/today", a.requireRide(a.todayPage))
 	mux.Handle("POST /driver/ready/stop/{ord}", a.requireRide(a.readyTick))
 	// The trip carriage and its switches: a trip document onto the volume,
 	// which ride the site shows, and the saved selection. Same gate as above.
@@ -3386,6 +3388,10 @@ func (a *App) privatePush(w http.ResponseWriter, r *http.Request) {
 		out = privateData{}
 		for slug, block := range in.Rides {
 			out.setRide(slug, a.rideSlug, block.Checkpoints)
+			if err := out.setBookings(slug, a.rideSlug, block.Bookings); err != nil {
+				http.Error(w, err.Error(), 400)
+				return
+			}
 		}
 		if len(in.Checkpoints) > 0 {
 			out.setRide(a.rideSlug, a.rideSlug, in.Checkpoints)

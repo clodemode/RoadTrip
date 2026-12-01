@@ -117,6 +117,9 @@ type Leg struct {
 	EstHours  float64         `json:"est_hours"`
 	RouteHint string          `json:"route_hint"`
 	Line      json.RawMessage `json:"line"`
+	// Travel is how the leg is travelled: "" (a drive), "flight", "transfer"
+	// or "boat" (travel.go). A flight's line is a great-circle arc.
+	Travel string `json:"travel,omitempty"`
 	// TZ is the zone the leg STARTS in — its first checkpoint's zone. Set at
 	// load. It decides what "today" means for this leg's day-of-trip badge.
 	TZ string `json:"tz"`
@@ -550,6 +553,10 @@ func (s *Store) Close() error { return s.db.Close() }
 // fixes are keyed in the meta table and run exactly once per volume. All of
 // this is deploy-coupled boot work (see fly.toml on suspend).
 func (s *Store) migrate() error {
+	// How a leg is travelled (travel.go); every leg before this is a drive.
+	if err := s.addColumns("legs", []string{"travel TEXT NOT NULL DEFAULT ''"}); err != nil {
+		return err
+	}
 	if err := s.addColumns("posts", []string{
 		"lat REAL", "lng REAL", "pin_source TEXT NOT NULL DEFAULT 'none'", "accuracy_m REAL",
 		"pin_fuzzed INTEGER NOT NULL DEFAULT 0",
@@ -1048,13 +1055,13 @@ func (s *Store) Ride(slug string) (*Ride, error) {
 	return &r, nil
 }
 
-const legCols = `id,ride_slug,ord,slug,name,date,est_miles,est_hours,route_hint,line_geojson`
+const legCols = `id,ride_slug,ord,slug,name,date,est_miles,est_hours,route_hint,line_geojson,travel`
 
 func scanLeg(sc interface{ Scan(...any) error }) (Leg, error) {
 	var l Leg
 	var line string
 	err := sc.Scan(&l.ID, &l.RideSlug, &l.Ord, &l.Slug, &l.Name, &l.Date,
-		&l.EstMiles, &l.EstHours, &l.RouteHint, &line)
+		&l.EstMiles, &l.EstHours, &l.RouteHint, &line, &l.Travel)
 	if err != nil {
 		return l, err
 	}
@@ -1617,6 +1624,7 @@ type seedLeg struct {
 	Slug, Name, Date   string
 	EstMiles, EstHours float64
 	RouteHint, Line    string
+	Travel             string
 	// When is the set of choices this road belongs to, nil for every plan.
 	When map[string]string
 	// DateFixed: the feature carried its own date. Otherwise Date was derived
@@ -1973,14 +1981,34 @@ func parseSeedBytes(raw []byte, defaultSlug string, sel *Selection) (*seedData, 
 			date = start.AddDate(0, 0, day-1).Format(dateLayout)
 			derived = true
 		}
+		travel := pstr(p, "travel")
+		if !validTravel(travel) {
+			return nil, fmt.Errorf("leg %d: travel %q is not drive, flight, transfer or boat", ord, travel)
+		}
+		travel = normTravel(travel)
+		coords := f.Geometry.Coordinates
 		miles := pnum(p, "est_miles")
 		hours := pnum(p, "est_drive_hours")
-		if hours == 0 && sf.AvgMPH > 0 {
+		if hours == 0 {
+			hours = pnum(p, "est_hours")
+		}
+		if travel == travelFlight {
+			arc, gc, err := flightLine(coords)
+			if err != nil {
+				return nil, fmt.Errorf("leg %d: %w", ord, err)
+			}
+			coords = arc
+			if miles == 0 {
+				miles = gc
+			}
+		} else if hours == 0 && sf.AvgMPH > 0 {
+			// A driving pace says nothing about a flight: its hours are the
+			// document's own, from the schedule.
 			hours = round1(miles / sf.AvgMPH)
 		}
-		line, _ := json.Marshal(map[string]any{"type": "LineString", "coordinates": f.Geometry.Coordinates})
+		line, _ := json.Marshal(map[string]any{"type": "LineString", "coordinates": coords})
 		sd.Legs = append(sd.Legs, seedLeg{Ord: ord, Day: day, Slug: slug, Name: pstr(p, "name"), Date: date,
-			EstMiles: miles, EstHours: hours,
+			EstMiles: miles, EstHours: hours, Travel: travel,
 			RouteHint: pstr(p, "route_hint"), Line: string(line), When: when, DateFixed: fixed})
 		legOrds[ord] = true
 	}
@@ -2138,9 +2166,9 @@ func (s *Store) seedPlan(sd *seedData, after func(*sql.Tx) error) error {
 	}
 	legIDs := map[int]int64{}
 	for _, l := range sd.Legs {
-		res, err := tx.Exec(`INSERT INTO legs (ride_slug,ord,slug,name,date,est_miles,est_hours,route_hint,line_geojson)
-		  VALUES (?,?,?,?,?,?,?,?,?)`,
-			r.Slug, l.Ord, l.Slug, l.Name, l.Date, l.EstMiles, l.EstHours, l.RouteHint, l.Line)
+		res, err := tx.Exec(`INSERT INTO legs (ride_slug,ord,slug,name,date,est_miles,est_hours,route_hint,line_geojson,travel)
+		  VALUES (?,?,?,?,?,?,?,?,?,?)`,
+			r.Slug, l.Ord, l.Slug, l.Name, l.Date, l.EstMiles, l.EstHours, l.RouteHint, l.Line, l.Travel)
 		if err != nil {
 			return fmt.Errorf("seed leg %d: %w", l.Ord, err)
 		}
@@ -2553,18 +2581,18 @@ func (s *Store) refreshPlan(sd *seedData, prune bool, after func(*sql.Tx) error)
 
 	legIDs := map[int]int64{}
 	for _, l := range sd.Legs {
-		res, err := tx.Exec(`UPDATE legs SET slug=?,name=?,date=?,est_miles=?,est_hours=?,route_hint=?,line_geojson=?
+		res, err := tx.Exec(`UPDATE legs SET slug=?,name=?,date=?,est_miles=?,est_hours=?,route_hint=?,line_geojson=?,travel=?
 		  WHERE ride_slug=? AND ord=?`,
-			l.Slug, l.Name, l.Date, l.EstMiles, l.EstHours, l.RouteHint, l.Line, r.Slug, l.Ord)
+			l.Slug, l.Name, l.Date, l.EstMiles, l.EstHours, l.RouteHint, l.Line, l.Travel, r.Slug, l.Ord)
 		if err != nil {
 			return n, fmt.Errorf("refresh leg %d: %w", l.Ord, err)
 		}
 		if a, _ := res.RowsAffected(); a > 0 {
 			n.Legs++
 		} else {
-			if _, err := tx.Exec(`INSERT INTO legs (ride_slug,ord,slug,name,date,est_miles,est_hours,route_hint,line_geojson)
-			  VALUES (?,?,?,?,?,?,?,?,?)`,
-				r.Slug, l.Ord, l.Slug, l.Name, l.Date, l.EstMiles, l.EstHours, l.RouteHint, l.Line); err != nil {
+			if _, err := tx.Exec(`INSERT INTO legs (ride_slug,ord,slug,name,date,est_miles,est_hours,route_hint,line_geojson,travel)
+			  VALUES (?,?,?,?,?,?,?,?,?,?)`,
+				r.Slug, l.Ord, l.Slug, l.Name, l.Date, l.EstMiles, l.EstHours, l.RouteHint, l.Line, l.Travel); err != nil {
 				return n, fmt.Errorf("refresh new leg %d: %w", l.Ord, err)
 			}
 			n.LegsNew++

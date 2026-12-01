@@ -208,3 +208,64 @@ outside `seed/atx-sjc-2026-09.geojson` and the synthetic fixtures in
 planning-handoff line. Keep your own trip documents out of your fork the same
 way: they belong on the volume.
 
+
+## Flights and bookings
+
+A trip need not be driven. Set `ride.mode` to `"FLY"` and give each leg how it
+is travelled with `"travel"`: `"drive"` (the default, and every leg before the
+key existed), `"flight"`, `"transfer"` or `"boat"`.
+
+- **A flight leg** is given as its two airports, `[[lng, lat], [lng, lat]]`, and
+  is drawn as a great-circle arc. Its miles are the great-circle distance unless
+  the leg says `est_miles`. Its hours are the leg's own `est_hours` (or
+  `est_drive_hours`), from the schedule: `avg_mph` never applies to a flight.
+- **An airport is a stop navigated by its point**: `"nav": "point"` on the
+  checkpoint. A hotel is navigated by its address in the private overlay, like
+  any stop.
+- Several legs may share one `day` (fly, connect, transfer), and the days
+  between the flights out and back need no leg at all.
+
+**Bookings** are the events whose time someone else fixed: a flight, an
+airport transfer, a hotel, an excursion, a rental, a dinner. A trip document
+lists them under a top-level `"bookings"`:
+
+```json
+"bookings": [
+  {"id": "out-1", "kind": "flight", "title": "Flight 11 Ember to Larkspur",
+   "start": "2026-12-06T06:05:00-06:00", "tz": "America/Chicago",
+   "end": "2026-12-06T09:48:00-05:00", "end_tz": "America/New_York",
+   "status": "booked", "leg": 1},
+  {"id": "inn", "kind": "lodging", "title": "Saltreed Inn",
+   "start": "2026-12-06T15:00:00-04:00", "tz": "America/Santo_Domingo",
+   "end": "2026-12-09T12:00:00-04:00", "status": "booked"}
+]
+```
+
+- `kind` is `flight`, `transfer`, `lodging`, `excursion`, `rental`, `dining` or
+  `other`. A `lodging` is shown twice (check in, check out) and so is a
+  `rental` (pick up, return).
+- Every time is **local, with the offset in force there**, and names its zone
+  (`tz`, and `end_tz` when the end is somewhere else). A time whose offset is
+  not its zone's is refused: that is the mistake of copying a confirmation
+  email's local time that is written with a `Z`.
+- `status` is `planned` (the default) or `booked`. `leg`, when given, must be a
+  leg of the trip.
+- The push checks bookings with the rest of the document and refuses it whole
+  on a bad one.
+
+What only the trip-keeper should see (a confirmation code, a seat, a phone
+number) goes in the private overlay beside the stops, keyed by booking id:
+
+```json
+{"checkpoints": {"3": {"address": "…"}},
+ "bookings": {"out-1": {"detail": "confirmation ABC123, seat 13A", "notes": "…"}}}
+```
+
+`POST /driver/private/ride/<slug>` takes that block. A later push of
+checkpoints alone keeps the bookings' detail.
+
+**Today** (`GET /driver/today`, on the driver screen's tools) lists the active
+ride's bookings day by day, from the trip's first day to its last, each time
+in its own zone, with the next one on top and how long until it. A day with
+nothing booked says which hotel the night is spent in. It is signed-in only:
+bookings say where the traveller is and when.

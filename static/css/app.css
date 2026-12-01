@@ -740,3 +740,16 @@ body.rt-shell { margin: 0; display: flex; flex-direction: column; height: 100dvh
 .stop-maps .btn { min-height: 44px; }
 .stop-maps .btn[aria-pressed="true"] { background: #1f2937; border-color: #1f2937; color: #ffffff; }
 @media (max-width: 399px) { .stop-row { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+/* --- Today: the trip's bookings by day (travel.go) --------------------------- */
+.today-next { margin: .75rem 0 1rem; padding: .75rem 1rem; border-left: 4px solid var(--rt-amber);
+  border-radius: 0 var(--ds-radius) var(--ds-radius) 0; background: var(--bs-tertiary-bg); }
+.today-next p { margin: 0 0 .25rem; }
+.today-next-when { font-size: 1.25rem; font-weight: 700; }
+.today-day { margin-top: 1.25rem; }
+.today-list { list-style: none; padding: 0; margin: 0; }
+.today-row { display: flex; gap: .75rem; padding: .5rem 0; border-top: 1px solid var(--bs-border-color); }
+.today-clock { flex: 0 0 7.5rem; font-variant-numeric: tabular-nums; }
+.today-row.state-past { opacity: .6; }
+.today-row.state-now, .today-row.state-next { border-left: 4px solid var(--rt-ok); padding-left: .5rem; }
+.today-detail { font-family: var(--bs-font-monospace); }
