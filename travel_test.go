@@ -169,3 +169,14 @@ func TestPrivateBookingsSurviveACheckpointPush(t *testing.T) {
 		t.Errorf("dropRide left the ride's block")
 	}
 }
+
+func TestPlanDaysTimeAFlightByItsSchedule(t *testing.T) {
+	doc, err := publishPlan([]byte(flyTrip))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := doc.summarize(doc.choices(), "")
+	if len(sum.Days) == 0 || sum.Days[0].Hours != 6 {
+		t.Fatalf("day 1 reads %+v hours: two flights of 2.5 and 3.5 hours are 6, never miles over avg_mph", sum.Days)
+	}
+}

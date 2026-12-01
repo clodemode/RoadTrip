@@ -436,6 +436,16 @@ func loadVolumeTrips(store *Store, dataDir string) (loaded, failed int) {
 
 // --- the plan, as the planner page sees it -------------------------------------
 
+// hoursAt is a leg's hours under the trip's driving pace. Only a drive is
+// timed by miles over avg_mph; a flight, a transfer or a boat keeps the
+// document's own hours, from the schedule.
+func (l planLeg) hoursAt(avgMPH float64) float64 {
+	if avgMPH > 0 && l.Travel == travelDrive {
+		return l.Miles / avgMPH
+	}
+	return l.Hours
+}
+
 // planLeg is one road the plan could take: a fixed leg, or one alternative of
 // an option. Line has been through maskLine.
 type planLeg struct {
@@ -446,7 +456,9 @@ type planLeg struct {
 	Hint  string  `json:"hint,omitempty"`
 	Miles float64 `json:"miles"`
 	Hours float64 `json:"hours"`
-	Date  string  `json:"date,omitempty"` // only when the leg carries its own
+	// Travel is the leg's travel kind (travel.go); empty is a drive.
+	Travel string `json:"travel,omitempty"`
+	Date   string `json:"date,omitempty"` // only when the leg carries its own
 	// When is the set of choices this road belongs to; absent, it is on every plan.
 	When  map[string]string `json:"when,omitempty"`
 	Color string            `json:"color"`
@@ -558,7 +570,7 @@ func publishPlan(raw []byte) (*planDoc, error) {
 			return nil, fmt.Errorf("leg %d has no line", l.Ord)
 		}
 		pl := planLeg{Ord: l.Ord, Day: l.Day, Slug: l.Slug, Name: l.Name, Hint: l.RouteHint,
-			Miles: l.EstMiles, Hours: l.EstHours, When: l.When,
+			Miles: l.EstMiles, Hours: l.EstHours, Travel: l.Travel, When: l.When,
 			Color: legColor(l.Ord), Line: maskLine(g.Coordinates, fuzzed)}
 		if l.DateFixed {
 			pl.Date = l.Date
@@ -616,7 +628,7 @@ func planFromStore(ride *Ride, legs []Leg) *planDoc {
 		Options: []tripOption{}, Legs: []planLeg{}, Checkpoints: []planCP{}}
 	for i, l := range legs {
 		doc.Legs = append(doc.Legs, planLeg{Ord: l.Ord, Day: i + 1, Slug: l.Slug, Name: l.Name,
-			Hint: l.RouteHint, Miles: l.EstMiles, Hours: l.EstHours, Date: l.Date,
+			Hint: l.RouteHint, Miles: l.EstMiles, Hours: l.EstHours, Travel: l.Travel, Date: l.Date,
 			Color: legColor(l.Ord), Line: l.Line})
 		for _, c := range l.Checkpoints {
 			doc.Checkpoints = append(doc.Checkpoints, planCP{Ord: c.Ord, Leg: l.Ord, Name: c.Name,
@@ -755,11 +767,7 @@ func (d *planDoc) summarize(choices map[string]string, start string) planSummary
 		}
 		pd.Name += l.Name
 		rawMiles[l.Day] += l.Miles
-		if d.AvgMPH > 0 {
-			rawHours[l.Day] += l.Miles / d.AvgMPH
-		} else {
-			rawHours[l.Day] += l.Hours
-		}
+		rawHours[l.Day] += l.hoursAt(d.AvgMPH)
 		total += l.Miles
 	}
 	sort.Ints(order)
@@ -804,10 +812,7 @@ func (d *planDoc) summarize(choices map[string]string, start string) planSummary
 		day.Milestones = []planMilestone{}
 		prior := 0.0 // hours driven on earlier legs of the day
 		for _, l := range dayLegs[day.Day] {
-			legHours := l.Hours
-			if d.AvgMPH > 0 {
-				legHours = l.Miles / d.AvgMPH
-			}
+			legHours := l.hoursAt(d.AvgMPH)
 			for _, c := range s.Checkpoints {
 				if c.Leg != l.Ord || c.Ord == startOrd || c.Terminal || c.Precision == precisionFuzzed || strings.TrimSpace(c.Name) == "" {
 					continue
