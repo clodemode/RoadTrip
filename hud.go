@@ -31,6 +31,9 @@ type hudView struct {
 	DayTotal int    `json:"day_total"`
 	LegSlug  string `json:"leg_slug"`
 	LegName  string `json:"leg_name"`
+	// Stay is a day inside the trip with no leg dated on it: nothing is under
+	// way, and LegName and TonightName say where the traveller is staying.
+	Stay bool `json:"stay,omitempty"`
 
 	HaveMiles  bool    `json:"have_miles"`
 	MilesDoneN float64 `json:"miles_done_n"`
@@ -127,7 +130,14 @@ func buildHUDFor(ride *Ride, legs []Leg, now time.Time, lat, lng *float64, movin
 	if len(legs) == 0 {
 		return h
 	}
-	h.DayTotal = len(legs)
+	cal := calendarOf(legs)
+	h.DayTotal = cal.total
+	di := dayOf(ride, legs, now)
+	// A stay day: no leg is under way, whatever the phone says. The screen
+	// names where the traveller is and offers no next stop.
+	if di.Stay && di.Prev != nil {
+		return stayHUD(h, legs, di, now)
+	}
 
 	// Which leg: the one whose line the fix is on, else today's by date.
 	li, posAlong, onLine, offRoute := -1, 0.0, false, false
@@ -157,7 +167,6 @@ func buildHUDFor(ride *Ride, legs []Leg, now time.Time, lat, lng *float64, movin
 			h.OffRoute, h.OffRouteMiles = true, int(math.Round(nearest*kmToMi))
 		}
 	}
-	di := dayOf(ride, legs, now)
 	if onLine {
 		h.Source = "position"
 	} else {
@@ -171,7 +180,7 @@ func buildHUDFor(ride *Ride, legs []Leg, now time.Time, lat, lng *float64, movin
 		}
 	}
 	leg := &legs[li]
-	h.DayN, h.LegSlug, h.LegName = li+1, leg.Slug, leg.Name
+	h.DayN, h.LegSlug, h.LegName = cal.day(leg.Date, li+1), leg.Slug, leg.Name
 	if leg.Name == "" {
 		h.LegName = leg.Slug
 	}
@@ -304,6 +313,29 @@ func buildHUDFor(ride *Ride, legs []Leg, now time.Time, lat, lng *float64, movin
 				h.Crossing = fmt.Sprintf("Clocks change at %s: %s → %s", cps[i].Name, here, there)
 				break
 			}
+		}
+	}
+	return h
+}
+
+// stayHUD is the screen on a stay day: the day of the trip, the place the
+// last leg before it ended at, and nothing under way (no leg, no next stop,
+// no miles, no ETA). The clock is the zone the traveller is in (defaultTZ:
+// the latest arrival), else the zone of the place the leg ended at.
+func stayHUD(h hudView, legs []Leg, di dayInfo, now time.Time) hudView {
+	h.Stay, h.DayN = true, di.N
+	tz := defaultTZ(legs, di.Prev)
+	if end := legTerminus(*di.Prev); end != nil {
+		h.LegName, h.TonightName = "Staying at "+end.Name, end.Name
+		if end.TZ != "" && arrivedZone(legs) == "" {
+			tz = end.TZ
+		}
+	}
+	h.TZ = now.In(loadLoc(tz)).Format("MST")
+	if st := tripStart(legs); st != nil {
+		h.DriveStarted = st.ArrivedAt != ""
+		if !h.DriveStarted {
+			h.StartName = st.Name
 		}
 	}
 	return h
@@ -449,9 +481,10 @@ func (a *App) hudJSON(w http.ResponseWriter, r *http.Request) {
 			flying = l.isFlight()
 		}
 	}
-	if flying {
+	if flying || h.Stay {
 		// A flight has no road: no road weather and no traffic are asked
-		// about the points of an arc over the sea (travel.go).
+		// about the points of an arc over the sea (travel.go). A stay day has
+		// no leg under way, so nothing is asked about one either.
 		a.hudServed(r, mode, h, lat != nil, simUsed)
 		w.Header().Set("Cache-Control", "private, no-store")
 		w.Header().Set("Content-Type", "application/json")

@@ -776,15 +776,77 @@ func driven(legs []Leg, posts []Post) (lines map[int64][][]float64, planned map[
 // dayInfo is the hero badge. "Today" is judged in the zone each leg starts
 // in, never in one ride-wide zone: the day rolls over at midnight where the
 // car is, not where it left.
+//
+// A day is a calendar day, not a leg: a flying trip has several legs on one
+// day, and days between travel days with no leg (a stay) are still days of
+// the trip (travelCalendar).
 type dayInfo struct {
 	Badge string
 	Today *Leg // nil when no leg is dated today
 	N     int  // day number, 1-based; 0 when not on the road
 	Total int
+	// Stay is a day inside the trip with no leg dated on it. Prev is the
+	// latest leg dated before it: where the traveller is staying.
+	Stay bool
+	Prev *Leg
+}
+
+// travelCalendar is the trip as calendar days, from the first leg's date to
+// the last. ok is false when a leg carries no date; the count is then by leg,
+// as it always was.
+type travelCalendar struct {
+	first time.Time
+	total int
+	ok    bool
+}
+
+func calendarOf(legs []Leg) travelCalendar {
+	if len(legs) == 0 {
+		return travelCalendar{}
+	}
+	firstS, lastS := "", ""
+	for _, l := range legs {
+		if l.Date == "" {
+			return travelCalendar{total: len(legs)}
+		}
+		if firstS == "" || l.Date < firstS {
+			firstS = l.Date
+		}
+		if l.Date > lastS {
+			lastS = l.Date
+		}
+	}
+	first, err1 := time.Parse(dateLayout, firstS)
+	last, err2 := time.Parse(dateLayout, lastS)
+	if err1 != nil || err2 != nil {
+		return travelCalendar{total: len(legs)}
+	}
+	return travelCalendar{first: first, total: int(last.Sub(first).Hours()/24+0.5) + 1, ok: true}
+}
+
+// day is the 1-based calendar day of date (YYYY-MM-DD) in the trip, or
+// fallback when the trip has no calendar or the date does not parse.
+func (c travelCalendar) day(date string, fallback int) int {
+	if !c.ok {
+		return fallback
+	}
+	d, err := time.Parse(dateLayout, date)
+	if err != nil {
+		return fallback
+	}
+	return int(d.Sub(c.first).Hours()/24+0.5) + 1
+}
+
+func dayBadge(n, total int) string {
+	if total == 1 { // Kris ruled 2026-11-08: "Day 1 of 1" says nothing
+		return "Today"
+	}
+	return "Day " + strconv.Itoa(n) + " of " + strconv.Itoa(total)
 }
 
 func dayOf(ride *Ride, legs []Leg, now time.Time) dayInfo {
-	d := dayInfo{Total: len(legs)}
+	cal := calendarOf(legs)
+	d := dayInfo{Total: cal.total}
 	if len(legs) == 0 {
 		d.Badge = "No legs"
 		return d
@@ -792,11 +854,8 @@ func dayOf(ride *Ride, legs []Leg, now time.Time) dayInfo {
 	for i := range legs {
 		l := &legs[i]
 		if now.In(loadLoc(l.TZ)).Format("2006-01-02") == l.Date {
-			d.Today, d.N = l, i+1
-			d.Badge = "Day " + strconv.Itoa(i+1) + " of " + strconv.Itoa(d.Total)
-			if d.Total == 1 { // Kris ruled 2026-11-08: "Day 1 of 1" says nothing
-				d.Badge = "Today"
-			}
+			d.Today, d.N = l, cal.day(l.Date, i+1)
+			d.Badge = dayBadge(d.N, d.Total)
 			return d
 		}
 	}
@@ -810,8 +869,8 @@ func dayOf(ride *Ride, legs []Leg, now time.Time) dayInfo {
 		carDay := now.In(loadLoc(tz)).Format("2006-01-02")
 		for i := range legs {
 			if legs[i].Date == carDay {
-				d.Today, d.N = &legs[i], i+1
-				d.Badge = "Day " + strconv.Itoa(i+1) + " of " + strconv.Itoa(d.Total)
+				d.Today, d.N = &legs[i], cal.day(legs[i].Date, i+1)
+				d.Badge = "Day " + strconv.Itoa(d.N) + " of " + strconv.Itoa(d.Total)
 				return d
 			}
 		}
@@ -848,6 +907,37 @@ func dayOf(ride *Ride, legs []Leg, now time.Time) dayInfo {
 		}
 		return d
 	}
+	// Inside the trip with no leg today: a stay day. It is judged where the
+	// traveller is: the zone of the latest arrival, else the zone the latest
+	// leg before today ended in. It is still a day of the trip.
+	if cal.ok {
+		tz := arrivedZone(legs)
+		if tz == "" {
+			for i := range legs {
+				if legs[i].Date < todayStr {
+					tz = legs[i].TZ
+					if cps := legs[i].Checkpoints; len(cps) > 0 && cps[len(cps)-1].TZ != "" {
+						tz = cps[len(cps)-1].TZ
+					}
+				}
+			}
+		}
+		if tz == "" {
+			tz = legs[0].TZ
+		}
+		here := now.In(loadLoc(tz)).Format(dateLayout)
+		var prev *Leg
+		for i := range legs {
+			if legs[i].Date < here && (prev == nil || legs[i].Date >= prev.Date) {
+				prev = &legs[i]
+			}
+		}
+		if n := cal.day(here, 0); prev != nil && n > 1 && n < cal.total {
+			d.Stay, d.Prev, d.N = true, prev, n
+			d.Badge = dayBadge(n, d.Total)
+			return d
+		}
+	}
 	d.Badge = "Day off"
 	return d
 }
@@ -870,6 +960,9 @@ func driveUnfinished(legs []Leg) bool {
 func defaultLeg(legs []Leg, di dayInfo) *Leg {
 	if di.Today != nil {
 		return di.Today
+	}
+	if di.Stay && di.Prev != nil { // a stay belongs to the leg that got there
+		return di.Prev
 	}
 	if len(legs) == 0 {
 		return nil
