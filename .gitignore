@@ -22,3 +22,10 @@ node_modules/
 # A traveller's profile (Home, saved places) lives on the volume beside
 # private.json, never in the repo or an image. The guard test requires it.
 profiles.json
+
+# Claude Code machine settings stay out of git. The cold-start hooks are baked per
+# machine into the untracked .claude/settings.local.json by
+# ABOUT/CLODE/GATE/cold_start_gate.py (install-hooks.sh), and ABOUT/scripts/ci/wt.sh
+# copies it into every worktree, where an untracked copy made the pre-push hook
+# refuse the push as a dirty checkout.
+.claude/settings.local.json
