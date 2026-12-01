@@ -220,6 +220,9 @@ func cardDates(start, end string) string {
 // cardVisible says a visitor may be told this ride exists: the ride the site
 // shows and every past one, never a next trip (see ridepick.go).
 func (a *App) cardVisible(slug string) bool {
+	if a.ridePrivate(slug) {
+		return false // a card is public and cached: never one of a private ride
+	}
 	if slug == a.activeSlug() {
 		return true
 	}

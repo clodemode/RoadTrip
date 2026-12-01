@@ -30,6 +30,20 @@ same path, so a fresh machine or a restored volume comes up whole; a file that
 will not load is logged and skipped, never fatal. The slug is `[a-z0-9-]` and
 becomes the file name; a slug that belongs to an embedded ride is refused.
 
+**A ride can be private.** The ride block may say `"visibility": "private"`
+(or `"public"`; any other value refuses the push whole). It is stored with the
+ride, in `meta` as `ride_visibility:<slug>`, on a push and on boot alike, and
+a document that says nothing about visibility leaves the stored mark as it is,
+so a re-push never opens a private ride. A ride is public unless marked.
+`POST /driver/ride/<slug>/visibility` (`visibility=private|public`) sets it
+by hand, and `/driver/rides.json` lists each ride's. A visitor is told nothing
+of a private ride: not its name, dates, plan, map, photos (`/media/` included),
+music, card or picker entry, whatever `?ride=` asks for. While the ride the
+site shows is private, the public pages are drawn from the most recent public
+ride that started before it, or `/` is a plain page when there is none. The
+signed-in trip-keeper sees everything, and the driver pages keep working on the
+private ride. `SITE_VISIBILITY` still closes the whole site above all of this.
+
 **A leg line has to be where its leg is.** A pushed or volume-loaded document
 is refused when a leg line's first or last point is more than **50 km** from
 the checkpoint at that end of the leg (a leg ends at the last checkpoint filed
