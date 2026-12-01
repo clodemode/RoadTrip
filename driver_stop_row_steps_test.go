@@ -235,6 +235,20 @@ func initDriverStopRowScenarios(sc *godog.ScenarioContext, p *postWorld) {
 		w.css = string(b)
 		return err
 	})
+	sc.Step(`^every block directly inside the driver screen grid names a grid area the grid declares$`, func() error {
+		tpl, err := os.ReadFile("templates/driver.html")
+		if err != nil {
+			return err
+		}
+		if w.css == "" {
+			b, err := os.ReadFile("static/css/app.css")
+			if err != nil {
+				return err
+			}
+			w.css = string(b)
+		}
+		return hudGridPlaced(string(tpl), w.css)
+	})
 	sc.Step(`^the stop row is a grid that wraps to three across under (\d+) pixels and never overflows$`, func(px int) error {
 		if w.css == "" {
 			b, err := os.ReadFile("static/css/app.css")
@@ -314,4 +328,88 @@ func (w *stopRowWorld) report(lat float64) error {
 	}
 	w.hud = nil
 	return json.Unmarshal(rec.Body.Bytes(), &w.hud)
+}
+
+// hudGridPlaced checks that every element placed directly inside the driver
+// screen grid (<section class="hud">, read from the template so that every
+// mode and branch is seen) carries a class that app.css gives a grid-area, and
+// that the area is one the .hud grid-template-areas declares. An element with
+// no area is auto-placed into whatever cell is free: the 76 px tool column.
+func hudGridPlaced(tpl, css string) error {
+	start := strings.Index(tpl, `<section class="hud"`)
+	if start < 0 {
+		return fmt.Errorf("templates/driver.html has no <section class=\"hud\">")
+	}
+	css = regexp.MustCompile(`(?s)/\*.*?\*/`).ReplaceAllString(css, "")
+	hudRule := regexp.MustCompile(`(?m)^\.hud \{([^}]*)\}`).FindStringSubmatch(css)
+	if hudRule == nil {
+		return fmt.Errorf("app.css has no .hud rule")
+	}
+	tmpl := regexp.MustCompile(`grid-template-areas:([^;]*);`).FindStringSubmatch(hudRule[1])
+	if tmpl == nil {
+		return fmt.Errorf("the .hud rule declares no grid-template-areas")
+	}
+	declared := map[string]bool{}
+	for _, row := range regexp.MustCompile(`"([^"]*)"`).FindAllStringSubmatch(tmpl[1], -1) {
+		for _, a := range strings.Fields(row[1]) {
+			declared[a] = true
+		}
+	}
+	// class -> area, from every rule whose selector list names that bare class.
+	areaOf := map[string]string{}
+	for _, r := range regexp.MustCompile(`([^{}]+)\{([^{}]*)\}`).FindAllStringSubmatch(css, -1) {
+		a := regexp.MustCompile(`grid-area:\s*([A-Za-z][\w-]*)`).FindStringSubmatch(r[2])
+		if a == nil {
+			continue
+		}
+		for _, sel := range strings.Split(r[1], ",") {
+			sel = strings.TrimSpace(sel)
+			if m := regexp.MustCompile(`^(?:\.hud > )?\.([\w-]+)$`).FindStringSubmatch(sel); m != nil {
+				areaOf[m[1]] = a[1]
+			}
+		}
+	}
+	void := map[string]bool{"img": true, "input": true, "br": true, "hr": true, "meta": true, "link": true, "source": true, "wbr": true}
+	tagRe := regexp.MustCompile(`<(/?)([a-zA-Z][a-zA-Z0-9]*)\b([^>]*)>`)
+	classRe := regexp.MustCompile(`\bclass="([^"]*)"`)
+	depth, seen := 0, 0
+	var bad []string
+	for _, t := range tagRe.FindAllStringSubmatch(tpl[start:], -1) {
+		name := strings.ToLower(t[2])
+		if t[1] == "/" {
+			depth--
+			if depth == 0 {
+				break
+			}
+			continue
+		}
+		if void[name] || strings.HasSuffix(strings.TrimSpace(t[3]), "/") {
+			continue
+		}
+		depth++
+		if depth != 2 {
+			continue
+		}
+		seen++
+		cls := ""
+		if m := classRe.FindStringSubmatch(t[3]); m != nil {
+			cls = m[1]
+		}
+		placed := false
+		for _, c := range strings.Fields(cls) {
+			if a, ok := areaOf[c]; ok && declared[a] {
+				placed = true
+			}
+		}
+		if !placed {
+			bad = append(bad, fmt.Sprintf("<%s class=%q>", name, cls))
+		}
+	}
+	if seen == 0 {
+		return fmt.Errorf("found no element inside the driver screen grid")
+	}
+	if len(bad) > 0 {
+		return fmt.Errorf("these blocks sit in the driver screen grid with no declared grid area, so the grid drops them in a spare cell: %s", strings.Join(bad, ", "))
+	}
+	return nil
 }

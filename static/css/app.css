@@ -497,8 +497,12 @@ body[data-leg="mammoth-lakes-to-san-jose"] { /* Mono Lake, Tioga, Central Valley
 /* --- the driver screen (HUD) ---------------------------------------------
    Portrait, one light theme. Gauges across the top, thumb tools down both
    sides, the next decision in the middle, the phone's telemetry underneath.
-   Red is never used here: a number in red reads as a loss. */
-.hud { display: grid; grid-template-columns: 76px 1fr 76px; grid-template-areas: "top top top" "tracks tracks tracks" "player player player" "left road right" "bottom bottom bottom"; gap: .6rem; padding: .6rem 0 1rem; color: #111827; }
+   Red is never used here: a number in red reads as a loss.
+   Every block placed directly in this grid names its own area: one with none
+   is dropped into the first free cell, which is the 76 px tool column
+   (driver_stop_row.feature checks the template against this list). */
+.hud { display: grid; grid-template-columns: 76px 1fr 76px; grid-template-areas: "top top top" "stops stops stops" "maps maps maps" "tracks tracks tracks" "player player player" "left road right" "sim sim sim" "bottom bottom bottom"; gap: .6rem; padding: .6rem 0 1rem; color: #111827; }
+.hud-sim { grid-area: sim; }
 .hud-top { grid-area: top; display: flex; flex-wrap: wrap; gap: .4rem; }
 .hud-gauge { flex: 1 1 28%; min-width: 92px; background: #fff; border: 2px solid #111827; border-radius: .6rem; padding: .3rem .5rem; display: flex; flex-direction: column; }
 .hud-k { font-size: .75rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #374151; margin: 0; }
@@ -726,8 +730,8 @@ body.rt-shell { margin: 0; display: flex; flex-direction: column; height: 100dvh
 /* The stop row (driver_stop_row.feature): the jobs done at a stop, one tap each, first thing on the
    driver screen. Solid dark buttons, white words, at least 56 px tall; a disabled one is pale with
    dark words, never faded. Five across; three across and two under 400 px. */
-.stop-row { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .5rem; box-sizing: border-box;
-  min-width: 0; max-width: 100%; margin: .6rem 0 0; padding: 0; }
+.stop-row { grid-area: stops; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .5rem; box-sizing: border-box;
+  min-width: 0; max-width: 100%; margin: 0; padding: 0; }
 .stop-row .stop-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .1rem;
   min-height: 56px; min-width: 0; box-sizing: border-box; padding: .4rem .3rem; border: 2px solid #111827; border-radius: .8rem;
   background: #1f2937; color: #ffffff; font: inherit; font-size: .95rem; font-weight: 700; line-height: 1.15; text-align: center;
@@ -736,7 +740,7 @@ body.rt-shell { margin: 0; display: flex; flex-direction: column; height: 100dvh
 .stop-row .stop-btn[aria-disabled="true"] { background: #e5e7eb; color: #111827; border-color: #6b7280; cursor: default; }
 .stop-row .stop-ico { font-size: 1.4rem; line-height: 1.1; }
 .stop-row .stop-sub { display: block; font-size: .72rem; font-weight: 600; }
-.stop-maps { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin: .4rem 0 0; font-size: .85rem; color: #374151; }
+.stop-maps { grid-area: maps; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin: 0; font-size: .85rem; color: #374151; }
 .stop-maps .btn { min-height: 44px; }
 .stop-maps .btn[aria-pressed="true"] { background: #1f2937; border-color: #1f2937; color: #ffffff; }
 @media (max-width: 399px) { .stop-row { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
