@@ -227,7 +227,10 @@ func buildHUDFor(ride *Ride, legs []Leg, now time.Time, lat, lng *float64, movin
 		h.MilesDoneN, h.MilesLeftN = posAlong*kmToMi, math.Max(0, (totalKm-posAlong)*kmToMi)
 		h.MilesDone, h.MilesLeft = hudMiles(h.MilesDoneN), hudMiles(h.MilesLeftN)
 	} else if haveLine && baseName != "" {
-		h.MilesLeft = hudMiles(math.Max(0, (totalKm-posAlong)*kmToMi)) + " from " + baseName
+		// MilesLeftN is the figure behind the words; HaveMiles stays false, so
+		// nothing that needs a live figure (ETA, MELT miles_left) reads it.
+		h.MilesLeftN = math.Max(0, (totalKm-posAlong)*kmToMi)
+		h.MilesLeft = hudMiles(h.MilesLeftN) + " from " + baseName
 	} else if leg.EstMiles > 0 {
 		h.MilesLeft = hudMiles(leg.EstMiles) + " planned"
 	}
