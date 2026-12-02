@@ -18,6 +18,7 @@
     <span><b>{{.GuideName}}</b> &middot; {{.GuideTag}}</span>
   </p>
   {{with .Leg.RouteHint}}<p class="route-hint">{{.}}</p>{{end}}
+  {{with .Leg.Caveat}}<p class="leg-caveat">{{.}}</p>{{end}}
 </section>
 
 <div id="map" data-mode="leg"></div>

@@ -1541,7 +1541,7 @@ func (a *App) routeGeoJSON(w http.ResponseWriter, r *http.Request) {
 			Geometry: map[string]any{"type": "LineString", "coordinates": l.Line},
 			Props: map[string]any{"kind": "leg", "leg": l.Ord, "slug": l.Slug, "name": l.Name,
 				"date": l.Date, "est_miles": l.EstMiles, "est_drive_hours": l.EstHours,
-				"route_hint": l.RouteHint}})
+				"route_hint": l.RouteHint, "caveat": l.Caveat}})
 	}
 	// The actual track, one LineString per leg that has one. It is a separate
 	// feature rather than a replacement for the planned leg: both are true, and
