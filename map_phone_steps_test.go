@@ -13,7 +13,7 @@ import (
 
 // Steps for features/map_on_a_phone.feature. The page's own map.js (and the
 // shared map_common.js the Ride, leg and Plan maps build from) run under
-// static/js/map_harness.mjs, a stand-in for Leaflet and the page: touches, a
+// jstest/map_harness.mjs, a stand-in for Leaflet and the page: touches, a
 // clock, buttons and a grouping of the pins that overlap. It is not a browser:
 // the plugin's own clustering, the touch handling of a real phone, paint order
 // and the CSS cascade are not modelled. What a stylesheet owes (a height, a
@@ -843,7 +843,7 @@ func (w *mapPhoneWorld) run(extra []map[string]any, mods ...any) (map[string]any
 	if len(w.plays) > 0 {
 		in["tracks"] = map[string]any{"now": nil, "last": w.plays[0], "tracks": w.plays}
 	}
-	return runNode(w.t, "static/js/map_harness.mjs", in)
+	return runNode(w.t, "jstest/map_harness.mjs", in)
 }
 
 // --- the stylesheet, read as text

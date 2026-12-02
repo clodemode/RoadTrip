@@ -246,7 +246,7 @@ func (w *dtWorld) tap() error {
 	w.code, w.raw = rec.Code, rec.Body.String()
 	for _, chunked := range []bool{false, true} {
 		in, _ := json.Marshal(map[string]any{"status": w.code, "body": w.raw, "chunked": chunked, "posted": "source=drivetracks"})
-		cmd := exec.Command("node", "static/js/drive_tracks_harness.mjs")
+		cmd := exec.Command("node", "jstest/drive_tracks_harness.mjs")
 		cmd.Stdin = strings.NewReader(string(in))
 		b, err := cmd.Output()
 		if err != nil {

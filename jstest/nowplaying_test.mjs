@@ -9,7 +9,7 @@ function load(file) {
   vm.runInNewContext(readFileSync(new URL(file, import.meta.url), 'utf8'), ctx);
   return ctx.module.exports;
 }
-const N = load('./nowplaying.js');
+const N = load('../static/js/nowplaying.js');
 const play = { track: 'Come Together', artist: 'The Beatles', album: 'Abbey Road', year: 1969, started_at: '2026-11-12T14:05:00Z', note: 'Easy tempo.' };
 
 test('a fresh play reads as Currently playing, with track, artist and album', () => {

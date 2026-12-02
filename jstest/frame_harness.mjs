@@ -1,6 +1,6 @@
 // Runs frame.js (the script every embedded page carries) against one link or
 // one form and prints what it did. Read by continuous_node_test.go.
-//   echo '{"kind":"link","href":"/plan"}' | node static/js/frame_harness.mjs
+//   echo '{"kind":"link","href":"/plan"}' | node jstest/frame_harness.mjs
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
@@ -24,7 +24,7 @@ const ctx = { document: doc, window: win, URL, URLSearchParams, module: { export
 ctx.window.top = input.top ? win : top; ctx.top = ctx.window.top; ctx.location = win.location;
 win.document = doc;
 vm.createContext(ctx);
-vm.runInContext(readFileSync(new URL('./frame.js', import.meta.url), 'utf8'), ctx);
+vm.runInContext(readFileSync(new URL('../static/js/frame.js', import.meta.url), 'utf8'), ctx);
 const fire = (type, target) => { const e = { type, target, preventDefault() {} }; for (const f of listeners[type] || []) f(e); };
 if (input.kind === 'link') {
   const a = mk(Object.assign({ href: input.href }, input.target ? { target: input.target } : {}), 'A');

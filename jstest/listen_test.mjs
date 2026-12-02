@@ -9,8 +9,8 @@ function load(file) {
   vm.runInNewContext(readFileSync(new URL(file, import.meta.url), 'utf8'), ctx);
   return ctx.module.exports;
 }
-const L = load('./listen.js');
-const N = load('./nowplaying.js');
+const L = load('../static/js/listen.js');
+const N = load('../static/js/nowplaying.js');
 // Newest first, as /tracks.json lists them.
 const tracks = [{ id: 'c3' }, { id: 'b2' }, { id: 'a1' }];
 
@@ -54,7 +54,7 @@ test('a Play button is drawn only when listening is on and the row has a name', 
   assert.doesNotMatch(N.rowHtml({ track: 'T', album: 'A', artist: 'R' }, esc, true), /np-play/);
 });
 
-const I = load('./listeninn.js');
+const I = load('../static/js/listeninn.js');
 
 test('the card opens on the newest song unless a listed song was asked for', () => {
   assert.equal(I.focusId(tracks, ''), 'c3');

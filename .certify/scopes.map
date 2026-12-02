@@ -13,7 +13,7 @@
 #   docs      nothing runs. Prose no test reads.
 #   static    gofmt, go vet, go build, node --check. The guard set: cheap,
 #             whole-tree, and added to every push that is not docs-only.
-#   js        node --test static/js/*_test.mjs
+#   js        node --test jstest/*_test.mjs
 #   unit      every Go test but TestFeatures, under the race detector
 #   features  TestFeatures: the Gherkin scenarios, in parallel shards, no -race
 #   rigs      the bash rigs under scripts/ci/tests/ (the gate's own tests)
@@ -60,9 +60,10 @@ cardlayers/*                unit,features
 go.mod                      whole
 go.sum                      whole
 
-# browser scripts: their own tests are a real seam
-static/js/*_test.mjs        js
-static/js/*_harness.mjs     js,features
+# browser scripts: their own tests are a real seam. They live in jstest/, out
+# of the embedded static/ tree, so the site never serves them.
+jstest/*_test.mjs           js
+jstest/*_harness.mjs        js,features
 static/*                    js,unit,features
 templates/*                 unit,features
 

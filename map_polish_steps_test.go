@@ -15,7 +15,7 @@ import (
 // Steps for features/ride_map_opens_on_the_whole_trip.feature,
 // features/music_notes_show_on_the_ride_map.feature and
 // features/listen_inn_panel_on_a_phone.feature. The page's own map.js and
-// nowplaying.js run under static/js/map_harness.mjs, which stands in for
+// nowplaying.js run under jstest/map_harness.mjs, which stands in for
 // Leaflet and does the real Web Mercator arithmetic for the opening view. It is
 // not a browser: paint order, tile loading and popups are not modelled, and the
 // CSS is read as text.
@@ -369,7 +369,7 @@ func (w *mapPolishWorld) run(probes [][2]float64, steps []map[string]any) (map[s
 	}
 	// RIDE.tracks is the driven line; RIDE_TRACKS is the plays: the harness
 	// reads them under different keys.
-	return runNode(w.t, "static/js/map_harness.mjs", in)
+	return runNode(w.t, "jstest/map_harness.mjs", in)
 }
 
 func orEmpty(v []map[string]any) any {
