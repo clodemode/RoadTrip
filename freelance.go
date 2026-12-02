@@ -61,6 +61,7 @@ const (
 
 	freeNearRadiusM = 16000     // Aimless: how far around the car TomTom is asked to look (about 10 miles)
 	freeNearTTL     = time.Hour // Aimless: nearby candidates and rankings, keyed by a 0.1 degree cell
+	freeNearKmh     = 50.0      // Aimless: the speed the drive to a nearby place is reckoned at, for its hours
 	freeStepMinKm   = 0.03      // Aimless: a move shorter than this is GPS jitter, not driving
 	freeBoxLat      = 0.1       // Aimless: hazard points sit this far (degrees) N and S of the fix
 	freeBoxLng      = 0.12      // and this far E and W: about 11 km each way
@@ -806,6 +807,20 @@ func placeETA(ahead []ll, lat, lng float64, now, arrival time.Time) time.Time {
 // the time the car reaches it. A place with no hours is kept and marked, so
 // Chester is told the hours are unknown rather than being left to assume.
 func keepOpenAtETA(picks []freePick, ahead []ll, now, arrival time.Time) []freePick {
+	return keepOpenAt(picks, func(p freePick) time.Time { return placeETA(ahead, p.lat, p.lng, now, arrival) })
+}
+
+// nearETA is when the car reaches a place around it in Aimless, where there
+// is no route: now, on the clock of the zone the ride is in, plus the
+// straight-line distance at freeNearKmh.
+func nearETA(now time.Time, zone *time.Location) func(freePick) time.Time {
+	return func(p freePick) time.Time {
+		return now.In(zone).Add(time.Duration(p.distM / 1000 / freeNearKmh * float64(time.Hour)))
+	}
+}
+
+// keepOpenAt is keepOpenAtETA with the time the car reaches each place given.
+func keepOpenAt(picks []freePick, eta func(freePick) time.Time) []freePick {
 	var out []freePick
 	for _, p := range picks {
 		if len(p.hours) == 0 {
@@ -813,7 +828,7 @@ func keepOpenAtETA(picks []freePick, ahead []ll, now, arrival time.Time) []freeP
 			out = append(out, p)
 			continue
 		}
-		at := wallClock(placeETA(ahead, p.lat, p.lng, now, arrival))
+		at := wallClock(eta(p))
 		open := false
 		for _, h := range p.hours {
 			if !at.Before(h.start) && at.Before(h.end) {
@@ -830,10 +845,18 @@ func keepOpenAtETA(picks []freePick, ahead []ll, now, arrival time.Time) []freeP
 // nearQuery asks TomTom for one query's places around a point (Search API,
 // POI search with a centre and a radius). The caller has already kept the
 // point away from private places.
-func (s *freeSvc) nearQuery(ctx context.Context, query string, lat, lng float64) ([]freePick, error) {
+func (s *freeSvc) nearQuery(ctx context.Context, query string, lat, lng float64, withHours bool) ([]freePick, error) {
 	var body struct {
 		Results []struct {
-			POI     struct{ Name string } `json:"poi"`
+			POI struct {
+				Name         string `json:"name"`
+				OpeningHours struct {
+					TimeRanges []struct {
+						Start tomtomClock `json:"startTime"`
+						End   tomtomClock `json:"endTime"`
+					} `json:"timeRanges"`
+				} `json:"openingHours"`
+			} `json:"poi"`
 			Address struct {
 				Municipality string `json:"municipality"`
 				Region       string `json:"countrySubdivision"`
@@ -842,9 +865,13 @@ func (s *freeSvc) nearQuery(ctx context.Context, query string, lat, lng float64)
 			Dist     float64                    `json:"dist"`
 		} `json:"results"`
 	}
-	u := s.ttBase + "/search/2/poiSearch/" + url.PathEscape(query) + ".json?" + s.q(url.Values{
+	vals := url.Values{
 		"lat": {strconv.FormatFloat(lat, 'f', 4, 64)}, "lon": {strconv.FormatFloat(lng, 'f', 4, 64)},
-		"radius": {strconv.Itoa(freeNearRadiusM)}, "limit": {strconv.Itoa(freePerCategory)}})
+		"radius": {strconv.Itoa(freeNearRadiusM)}, "limit": {strconv.Itoa(freePerCategory)}}
+	if withHours {
+		vals.Set("openingHours", "nextSevenDays")
+	}
+	u := s.ttBase + "/search/2/poiSearch/" + url.PathEscape(query) + ".json?" + s.q(vals)
 	if err := s.call(ctx, http.MethodGet, u, nil, &body); err != nil {
 		return nil, err
 	}
@@ -857,15 +884,19 @@ func (s *freeSvc) nearQuery(ctx context.Context, query string, lat, lng float64)
 		if town != "" && r.Address.Region != "" {
 			town += ", " + r.Address.Region
 		}
+		var hrs []hoursRange
+		for _, tr := range r.POI.OpeningHours.TimeRanges {
+			hrs = append(hrs, hoursRange{tr.Start.wall(), tr.End.wall()})
+		}
 		out = append(out, freePick{Name: cleanLine(r.POI.Name, 100), Town: cleanLine(town, 80),
-			distM: r.Dist, lat: r.Position.Lat, lng: r.Position.Lon})
+			distM: r.Dist, lat: r.Position.Lat, lng: r.Position.Lon, hours: hrs})
 	}
 	return out, nil
 }
 
 // nearCat is alongCat for places around a point.
 func (s *freeSvc) nearCat(ctx context.Context, c freeCat, lat, lng float64) ([]freePick, error) {
-	return mergeCat(c, func(q string) ([]freePick, error) { return s.nearQuery(ctx, q, lat, lng) })
+	return mergeCat(c, func(q string) ([]freePick, error) { return s.nearQuery(ctx, q, lat, lng, c.Hours) })
 }
 
 // mergeCat runs a category's queries together and merges them: one place
@@ -995,13 +1026,8 @@ func (a *App) buildPicks(r *http.Request) freePicksOut {
 	return a.runPicks(ctx, user, lat, lng, want, force, picksPlan{
 		cats:     activeCats(rt.Arrival, left),
 		corridor: corridorKey(ahead),
-		fetch: func(ctx context.Context, c freeCat) ([]freePick, error) {
-			picks, err := s.alongCat(ctx, c, ahead)
-			if err == nil && c.Hours {
-				picks = keepOpenAtETA(picks, ahead, now, rt.Arrival)
-			}
-			return picks, err
-		},
+		fetch:    func(ctx context.Context, c freeCat) ([]freePick, error) { return s.alongCat(ctx, c, ahead) },
+		open:     func(picks []freePick) []freePick { return keepOpenAtETA(picks, ahead, now, rt.Arrival) },
 		// Live music lasts until the end of the day at the place; the rest a day.
 		expiry: func(c freeCat) time.Time {
 			if c.Daily {
@@ -1034,21 +1060,26 @@ func (a *App) buildNearPicks(r *http.Request, user string) freePicksOut {
 	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 	defer cancel()
 	now := s.now()
+	zone := loadLoc(a.rideZone(a.activeSlug()))
 	return a.runPicks(ctx, user, lat, lng, want, force, picksPlan{
 		cats:     activeCats(now, math.Inf(1)), // no end of the day's drive, so no evening picks
 		corridor: fmt.Sprintf("near|%.1f,%.1f", *lat, *lng),
 		fetch:    func(ctx context.Context, c freeCat) ([]freePick, error) { return s.nearCat(ctx, c, *lat, *lng) },
+		open:     func(picks []freePick) []freePick { return keepOpenAt(picks, nearETA(now, zone)) },
 		expiry:   func(freeCat) time.Time { return now.Add(freeNearTTL) },
 	})
 }
 
 // picksPlan is what differs between Destined (places along a route) and
 // Aimless (places around the car): the categories asked, the cache cell, how a
-// category's candidates are fetched and how long they are kept.
+// category's candidates are fetched, which are open when the car gets there,
+// and how long they are kept. The cache holds what TomTom gave; open runs on
+// every tap, after the cache, against the time the car gets there now.
 type picksPlan struct {
 	cats     []freeCat
 	corridor string
 	fetch    func(context.Context, freeCat) ([]freePick, error)
+	open     func([]freePick) []freePick
 	expiry   func(freeCat) time.Time
 }
 
@@ -1057,12 +1088,29 @@ func (a *App) runPicks(ctx context.Context, user string, lat, lng *float64, want
 	todo, corridor, expiry := p.cats, p.corridor, p.expiry
 	now := s.now()
 
+	// open keeps a category's places open when the car gets there, when the
+	// category has hours to keep.
+	open := func(c freeCat, picks []freePick) []freePick {
+		if !c.Hours || p.open == nil || len(picks) == 0 {
+			return picks
+		}
+		return p.open(picks)
+	}
+	empty := func(c freeCat) string {
+		return "TomTom found no " + strings.ToLower(c.Label) + " within about " + strconv.Itoa(freeDetourSecs/120) + " minutes of the route."
+	}
+
 	cats := make([]freeCatOut, len(todo))
 	var wg sync.WaitGroup
 	for i, c := range todo {
 		pk := c.Key + "|" + corridor
 		if hit, ok := s.places.get(pk, now); ok && !force {
 			hit.cached = true
+			if hit.State == "items" {
+				if hit.Picks = open(c, hit.Picks); len(hit.Picks) == 0 {
+					hit.State, hit.Text = "empty", empty(c)
+				}
+			}
 			cats[i] = hit
 			continue
 		}
@@ -1078,11 +1126,12 @@ func (a *App) runPicks(ctx context.Context, user string, lat, lng *float64, want
 					s.cands.putUntil(pk, picks, now, expiry(c))
 				}
 			}
+			picks = open(c, picks)
 			switch {
 			case err != nil:
 				co.State, co.Text = "unavailable", c.Label+" picks unavailable: "+freeWhy(err)+"."
 			case len(picks) == 0:
-				co.State, co.Text = "empty", "TomTom found no "+strings.ToLower(c.Label)+" within about "+strconv.Itoa(freeDetourSecs/120)+" minutes of the route."
+				co.State, co.Text = "empty", empty(c)
 			default:
 				co.State, co.Picks = "items", picks
 			}
