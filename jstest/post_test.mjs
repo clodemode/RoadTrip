@@ -126,7 +126,7 @@ test('paintThenSend still sends if the browser never gives a frame', () => {
 
 // todo: todo-roadtrip-kate-start-the-drive-always-starts-the-simulated-car-so-a-real-gps-trip-mode-drive-on-the-kate-needs-a-way-to-opt-out
 test("a running simulated car stands in for the phone unless the Start form chose Real GPS", () => {
-  const { simApplies } = createRequire(import.meta.url)("./post.js");
+  const { simApplies } = createRequire(import.meta.url)('../static/js/post.js');
   assert.equal(simApplies("1", "sim"), true);
   assert.equal(simApplies("1", ""), true);       // no choice on the form: the car runs
   assert.equal(simApplies("1", null), true);
