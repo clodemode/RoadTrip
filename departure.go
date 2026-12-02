@@ -89,7 +89,7 @@ func (a *App) rideDepart(w http.ResponseWriter, r *http.Request) {
 
 // awayFromStart is whether the car has been away: any stop after the start is
 // arrived at, or any position stored for the ride since the departure (a
-// trail point, or a post's published pin) lies more than checkinRadiusKm from
+// trail point, or a post's published pin) lies more than checkinRadiusFor(start) from
 // the start.
 func (a *App) awayFromStart(rideSlug string, legs []Leg) bool {
 	st := tripStart(legs)
@@ -103,7 +103,7 @@ func (a *App) awayFromStart(rideSlug string, legs []Leg) bool {
 	}
 	since := st.ArrivedAt
 	far := func(lat, lng float64, at string) bool {
-		return at >= since && haversineKm(lat, lng, st.Lat, st.Lng) > checkinRadiusKm
+		return at >= since && haversineKm(lat, lng, st.Lat, st.Lng) > checkinRadiusFor(*st)
 	}
 	if pts, err := a.store.TrailPoints(rideSlug); err == nil {
 		for _, t := range pts {

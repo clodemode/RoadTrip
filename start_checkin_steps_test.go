@@ -150,6 +150,28 @@ func initStartCheckinScenarios(sc *godog.ScenarioContext, p *postWorld) *scWorld
 		p.photo = jpegGPSAt("2026:11:07 "+hm+":00", 50.0, stopsLng)
 		return nil
 	})
+	// Due south of the stop, on the line from A: the car has not reached it.
+	sc.Step(`^a photo taken at (\d\d:\d\d) with its GPS ([\d.]+) km short of ([BCD])$`, func(hm, km, which string) error {
+		d, err := strconv.ParseFloat(km, 64)
+		if err != nil {
+			return err
+		}
+		i := strings.Index("ABCD", which)
+		p.photo = jpegGPSAt("2026:11:07 "+hm+":00", p.cps[i].Lat-d/111.195, p.cps[i].Lng)
+		return nil
+	})
+	sc.Step(`^([BCD]) is a border crossing$`, func(which string) error {
+		if len(p.cps) == 0 {
+			if err := s.line(); err != nil {
+				return err
+			}
+		}
+		i := strings.Index("ABCD", which)
+		if _, err := p.sim.app.store.db.Exec(`UPDATE checkpoints SET label=? WHERE id=?`, labelBorderCrossing, p.cps[i].ID); err != nil {
+			return err
+		}
+		return s.reload(len(p.cps))
+	})
 	sc.Step(`^a photo with no GPS of its own$`, func() error { p.photo = jpegTaken(""); return nil })
 	sc.Step(`^the phone reports a position at B$`, func() error { s.phone = true; return nil })
 	sc.Step(`^A is departed at (\d\d:\d\d) in A's zone$`, func(hm string) error { return s.arrivedAt(0, hm) })

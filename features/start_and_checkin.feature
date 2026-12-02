@@ -178,3 +178,27 @@ Feature: Start the drive, then every photo checks in wherever the car got to
     Then the trip is open and A is not departed
     And kris's simulated car is not running
     And the bus carries a trip_opened record whose source is "photo"
+
+  # todo: todo-roadtrip-a-photo-8-8-km-from-thousand-islands-checked-the-stop-in-early-the-check-in-radius-is-too-wide-for-a-border-crossing
+  # A border crossing is a line on the road, not a town: the car is there only
+  # when it is within 2 km of it (Kris, 2026-12-02). Every other stop keeps 10 km.
+  Scenario: A photo 8.8 km short of a border crossing does not check it in
+    Given B is a border crossing
+    And the drive has started at A
+    And a photo taken at 10:42 with its GPS 8.8 km short of B
+    When kris posts that photo
+    Then the post exists
+    And B is still not arrived at
+
+  Scenario: A photo within 2 km of a border crossing checks it in
+    Given B is a border crossing
+    And the drive has started at A
+    And a photo taken at 10:42 with its GPS 1.5 km short of B
+    When kris posts that photo
+    Then B is arrived at 10:42 in B's zone
+
+  Scenario: A photo 8.8 km short of an ordinary stop still checks it in
+    Given the drive has started at A
+    And a photo taken at 10:42 with its GPS 8.8 km short of B
+    When kris posts that photo
+    Then B is arrived at 10:42 in B's zone

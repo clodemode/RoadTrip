@@ -88,7 +88,7 @@ type hudView struct {
 	// or Apple link above, by the maps app the signed-in user chose (maps.go).
 	NavHref string `json:"nav_href,omitempty"`
 	// CheckInID and CheckInName are the open stop the phone is within
-	// checkinRadiusKm of, once the drive has started and the phone has sent a
+	// checkinRadiusFor of, once the drive has started and the phone has sent a
 	// position: the stop row's Check in goes to that stop's post form. Absent
 	// when the phone is not at a stop, or has said nothing.
 	CheckInID   int64  `json:"check_in_id,omitempty"`
@@ -273,7 +273,7 @@ func buildHUDFor(ride *Ride, legs []Leg, now time.Time, lat, lng *float64, movin
 			if c.ID == startID || c.ArrivedAt != "" || c.SkippedAt != "" {
 				continue
 			}
-			if km := haversineKm(*lat, *lng, c.Lat, c.Lng); km <= checkinRadiusKm && km < best {
+			if km := haversineKm(*lat, *lng, c.Lat, c.Lng); km <= checkinRadiusFor(c) && km < best {
 				best, h.CheckInID, h.CheckInName = km, c.ID, c.Name
 			}
 		}

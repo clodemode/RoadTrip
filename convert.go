@@ -337,7 +337,7 @@ func convertRoute(raw []byte, opt convertOptions) ([]byte, error) {
 		case "end":
 			label, precision = "Finish", precisionFuzzed
 		case "border":
-			label = "Border crossing"
+			label = labelBorderCrossing
 		default:
 			if p.Terminal {
 				label = fmt.Sprintf("Night %d", p.Leg)

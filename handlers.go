@@ -1706,6 +1706,23 @@ type milestoneChoice struct {
 // checkinRadiusKm is how near a position must be to a stop to vouch for it.
 const checkinRadiusKm = 10
 
+// labelBorderCrossing is the label a stop of kind border carries (convert.go).
+const labelBorderCrossing = "Border crossing"
+
+// borderRadiusKm is the check-in radius of a border crossing.
+const borderRadiusKm = 2
+
+// checkinRadiusFor is how near a position must be to c to vouch for it:
+// borderRadiusKm for a border crossing, checkinRadiusKm for every other stop.
+// A fuzzed stop keeps checkinRadiusKm, so its radius says nothing of its point.
+// Spec: todo-roadtrip-a-photo-8-8-km-from-thousand-islands-checked-the-stop-in-early-the-check-in-radius-is-too-wide-for-a-border-crossing.
+func checkinRadiusFor(c Checkpoint) float64 {
+	if c.Label == labelBorderCrossing && c.Precision != precisionFuzzed {
+		return borderRadiusKm
+	}
+	return checkinRadiusKm
+}
+
 // The words a post's Flag carries.
 const (
 	flagOutOfStep     = "out_of_step"
@@ -1932,7 +1949,7 @@ func outOfStep(fromLat, fromLng float64, fromAt, at time.Time, v *vouch) (out bo
 
 // checkInFromPhoto is what posting a photo does after the drive has started:
 // nothing is chosen, the position decides. The nearest open stop within
-// checkinRadiusKm is arrived at the photo's time and every open stop before it
+// checkinRadiusFor is arrived at the photo's time and every open stop before it
 // is skipped at the same instant: "missed" when it lies near the line from the
 // last resolved point to here, "rerouted" when it does not. Returns the notice
 // for the form, "" when there was nothing to say. The bus gets stops (ordinals)
@@ -1959,10 +1976,10 @@ func (a *App) checkInFromPhoto(r *http.Request, legs []Leg, post *Post, photo *P
 	heldAtStart := false
 	for i, c := range open {
 		km := haversineKm(v.lat, v.lng, c.Lat, c.Lng)
-		if km > checkinRadiusKm {
+		if km > checkinRadiusFor(c) {
 			continue
 		}
-		if !away && st != nil && haversineKm(c.Lat, c.Lng, st.Lat, st.Lng) <= checkinRadiusKm {
+		if !away && st != nil && haversineKm(c.Lat, c.Lng, st.Lat, st.Lng) <= checkinRadiusFor(*st) {
 			heldAtStart = true
 			continue
 		}
@@ -2593,7 +2610,7 @@ func (a *App) postCreate(w http.ResponseWriter, r *http.Request) {
 			return
 		default:
 			startSrc, startKm = v.src, haversineKm(v.lat, v.lng, start.Lat, start.Lng)
-			if startKm > checkinRadiusKm {
+			if startKm > checkinRadiusFor(*start) {
 				a.melt.Event("checkin_refused", map[string]any{"stop": start.Ord, "reason": "too_far", "km": math.Round(startKm*10) / 10})
 				a.renderPostForm(w, r, http.StatusBadRequest, fmt.Sprintf(
 					"%s is %d km from where you are; start the drive when you are there", start.Name, int(math.Round(startKm))))
