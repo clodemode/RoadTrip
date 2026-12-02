@@ -2679,24 +2679,45 @@ func (s *Store) refreshPlan(sd *seedData, prune bool, after func(*sql.Tx) error)
 	if prune {
 		// A trip document owns the routing points it carries, and only those:
 		// one added on the road (source 'road') is the trip-keeper's and a
-		// re-push never takes it away. planConflicts has already refused a
-		// document that would change the routing points of a leg driven.
-		// The routing points of a driven leg are the same set (planConflicts
-		// refused otherwise), so they are left as they are and keep their ids.
-		driven, err := drivenLegs(tx, r.Slug)
+		// re-push never takes it away. On a leg the car has passed a stop of,
+		// the document's points behind the latest stop passed are the same set
+		// (planConflicts refused otherwise), so they are left as they are and
+		// keep their ids; those at or after it are ahead of the car and are
+		// replaced with the document's, as on a leg not yet driven.
+		passed, err := passedOrdByLeg(tx, r.Slug)
 		if err != nil {
 			return n, err
 		}
-		if _, err := tx.Exec(`DELETE FROM routing_points WHERE source='plan'
-		  AND leg_id IN (SELECT id FROM legs WHERE ride_slug=? AND NOT EXISTS (
-		    SELECT 1 FROM posts p WHERE p.leg_id=legs.id)
-		    AND NOT EXISTS (SELECT 1 FROM checkpoints c WHERE c.leg_id=legs.id
-		      AND (c.arrived_at<>'' OR c.skipped_at<>'')))`, r.Slug); err != nil {
+		legRows, err := tx.Query(`SELECT id, ord FROM legs WHERE ride_slug=?`, r.Slug)
+		if err != nil {
 			return n, err
+		}
+		type legRef struct {
+			id  int64
+			ord int
+		}
+		var allLegs []legRef
+		for legRows.Next() {
+			var lr legRef
+			if err := legRows.Scan(&lr.id, &lr.ord); err != nil {
+				legRows.Close()
+				return n, err
+			}
+			allLegs = append(allLegs, lr)
+		}
+		legRows.Close()
+		if err := legRows.Err(); err != nil {
+			return n, err
+		}
+		for _, lr := range allLegs {
+			if _, err := tx.Exec(`DELETE FROM routing_points WHERE source='plan' AND leg_id=? AND after_ord>=?`,
+				lr.id, passed[lr.ord]); err != nil {
+				return n, err
+			}
 		}
 		var fresh []seedRP
 		for _, x := range sd.Routing {
-			if !driven[x.LegOrd] {
+			if x.After >= passed[x.LegOrd] {
 				fresh = append(fresh, x)
 			}
 		}

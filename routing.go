@@ -170,9 +170,32 @@ type rpKey struct {
 	lat, lng float64
 }
 
+// passedOrdByLeg is latestPassedOrd for every leg of a ride, read inside a
+// transaction: the order of the last stop arrived at or skipped, by leg order.
+// A leg the car has passed no stop of is absent (0).
+func passedOrdByLeg(tx *sql.Tx, rideSlug string) (map[int]int, error) {
+	rows, err := tx.Query(`SELECT l.ord, MAX(c.ord) FROM checkpoints c JOIN legs l ON l.id=c.leg_id
+	  WHERE l.ride_slug=? AND (c.arrived_at<>'' OR c.skipped_at<>'') GROUP BY l.ord`, rideSlug)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int]int{}
+	for rows.Next() {
+		var l, o int
+		if err := rows.Scan(&l, &o); err != nil {
+			return nil, err
+		}
+		out[l] = o
+	}
+	return out, rows.Err()
+}
+
 // routingConflicts is planConflicts' routing half: a plan may not change the
-// routing points the document owns on a leg that has been driven. It appends
-// to the reasons the other half found.
+// routing points the document owns behind the car on a leg that has been
+// driven, those before the latest stop passed (after_ord less than it, the
+// rule AddRoutingPoint uses). Points at or after it are ahead of the car and
+// may change with the road. It appends to the reasons the other half found.
 func routingConflicts(tx *sql.Tx, sd *seedData, reasons []string) ([]string, error) {
 	driven, err := drivenLegs(tx, sd.Ride.Slug)
 	if err != nil {
@@ -180,6 +203,10 @@ func routingConflicts(tx *sql.Tx, sd *seedData, reasons []string) ([]string, err
 	}
 	if len(driven) == 0 {
 		return reasons, nil
+	}
+	passed, err := passedOrdByLeg(tx, sd.Ride.Slug)
+	if err != nil {
+		return nil, err
 	}
 	have := map[int]map[rpKey]bool{}
 	rows, err := tx.Query(`SELECT l.ord, r.after_ord, r.name, r.lat, r.lng FROM routing_points r
@@ -194,6 +221,9 @@ func routingConflicts(tx *sql.Tx, sd *seedData, reasons []string) ([]string, err
 		if err := rows.Scan(&o, &k.after, &k.name, &k.lat, &k.lng); err != nil {
 			return nil, err
 		}
+		if k.after >= passed[o] {
+			continue
+		}
 		if have[o] == nil {
 			have[o] = map[rpKey]bool{}
 		}
@@ -204,6 +234,9 @@ func routingConflicts(tx *sql.Tx, sd *seedData, reasons []string) ([]string, err
 	}
 	want := map[int]map[rpKey]bool{}
 	for _, x := range sd.Routing {
+		if x.After >= passed[x.LegOrd] {
+			continue
+		}
 		if want[x.LegOrd] == nil {
 			want[x.LegOrd] = map[rpKey]bool{}
 		}
@@ -222,7 +255,7 @@ func routingConflicts(tx *sql.Tx, sd *seedData, reasons []string) ([]string, err
 			}
 		}
 		if !same {
-			reasons = append(reasons, fmt.Sprintf("leg %d has been driven and the new plan changes its routing points", o))
+			reasons = append(reasons, fmt.Sprintf("leg %d has been driven and the new plan changes its routing points behind the car", o))
 		}
 	}
 	return reasons, nil

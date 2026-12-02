@@ -83,13 +83,44 @@ Feature: Routing points inform navigation
     Then the routing point is refused
     And day 1 holds no routing point
 
-  Scenario: A point added on the road to a driven leg does not open the document's points to a rewrite
+  Scenario: A point added on the road to a driven leg does not open the document's points behind the car to a rewrite
+    Given a trip whose document carries routing points
+    And the car has arrived at "Birch Gate"
+    When the trip-keeper adds the routing point "Pine Fork" to day 1 after stop 2 on the ridge road
+    Then the routing point is added
+    When the document is pushed again with "Plum Bridge" renamed
+    Then the push is refused whole
+
+  # todo: todo-roadtrip-a-day-road-switch-after-start-is-refused-when-the-road-owns-a-routing-point-decide-whether-points-ahead-of-the-car-may-change-with-the-road
+  Scenario: A document routing point ahead of the car changes with the document on the leg being driven
+    Given a trip whose document carries routing points
+    And the car has arrived at "Alder"
+    When the document is pushed again with "Plum Bridge" renamed
+    Then the re-push is taken
+    And day 1 holds the routing points "Plum Bridge Two, Quince Turn"
+
+  Scenario: A document routing point ahead of the car may be dropped with the road on the leg being driven
+    Given a trip whose document carries routing points
+    And the car has arrived at "Alder"
+    When the document is pushed again without "Plum Bridge"
+    Then the re-push is taken
+    And day 1 holds the routing points "Quince Turn"
+
+  Scenario: Behind the latest stop passed the document points stay; ahead of it they change
+    Given a trip whose document carries routing points
+    And the car has arrived at "Birch Gate"
+    When the document is pushed again with "Quince Turn" renamed
+    Then the re-push is taken
+    And day 1 holds the routing points "Plum Bridge, Quince Turn Two"
+
+  Scenario: A point added on the road stays when the document's points ahead of the car change
     Given a trip whose document carries routing points
     And the car has arrived at "Alder"
     When the trip-keeper adds the routing point "Pine Fork" to day 1 after stop 2 on the ridge road
     Then the routing point is added
     When the document is pushed again with "Plum Bridge" renamed
-    Then the push is refused whole
+    Then the re-push is taken
+    And day 1 holds the routing points "Pine Fork, Plum Bridge Two, Quince Turn"
 
   Scenario: Pushing the document again cannot rewrite the routing points of a leg already driven
     Given a trip whose document carries routing points
