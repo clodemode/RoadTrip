@@ -406,6 +406,16 @@ func TestChesterModelMustSuitTheSearchTool(t *testing.T) {
 			t.Errorf("%s is on the list and has no price", model)
 		}
 	}
+	// The fallback opt-in is a second column of the same table: an older Opus
+	// passes the search check and is never sent the fallback.
+	if !chesterSearchModel("claude-opus-4-8") || chesterFallbackModel("claude-opus-4-8") {
+		t.Error("claude-opus-4-8 must suit the search tool and never be sent the default fallback")
+	}
+	for _, model := range []string{chesterDefaultModel, chesterDefaultBackup} {
+		if !chesterFallbackModel(model) {
+			t.Errorf("%s is a default and the fallback is documented for it", model)
+		}
+	}
 	// The list is for the tool version a question is really sent with.
 	stub := newAPIStub(t, quickScript())
 	app := chesterApp(t, stub)

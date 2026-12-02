@@ -404,7 +404,7 @@ func (a *App) chesterAsk(w http.ResponseWriter, r *http.Request) {
 		TotalMS: res.TotalMS, TokensIn: used.In, TokensOut: used.Out,
 		CacheRead: used.CacheRead, CacheWrite: used.CacheWrite, Searches: used.Searches,
 		USD: usd, USDEstimated: estimated, UsageJSON: json.RawMessage(usageJSON),
-		Answer: res.Answer, AnswerSynth: res.Synth, Partial: res.Partial, Places: res.Places, Music: res.Music, Podcasts: res.Podcasts, StopReason: res.Stop,
+		Answer: res.Answer, AnswerSynth: res.Synth, Partial: res.Partial, Places: res.Places, Music: res.Music, Podcasts: res.Podcasts, Sources: res.Sources, StopReason: res.Stop,
 		Error: a.chester.stripKey(res.Err), Note: a.chester.stripKey(note), PosSource: "none",
 	}
 	// A first-word time is a time a word of the model's arrived. With no
