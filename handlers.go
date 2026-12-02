@@ -3403,7 +3403,9 @@ func (a *App) lodgingSave(w http.ResponseWriter, r *http.Request) {
 			e := privateCheckpoint{
 				Address: strings.TrimSpace(r.PostFormValue("address-" + key)),
 				Notes:   strings.TrimSpace(r.PostFormValue("notes-" + key)),
-				For:     shown[key].For,
+				// Filed for the stop it was typed against, so a route choice
+				// that puts another stop under this number does not show it.
+				For: c.Name,
 			}
 			if e.Address == "" && e.Notes == "" {
 				continue // an empty entry is an absent entry
