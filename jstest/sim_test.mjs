@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-const sim = createRequire(import.meta.url)('./sim.js');
+const sim = createRequire(import.meta.url)('../static/js/sim.js');
 
 test('haversine: one degree of latitude is about 69.09 miles', () => {
   assert.ok(Math.abs(sim.haversine(30, -97, 31, -97) - 69.09) < 0.1);

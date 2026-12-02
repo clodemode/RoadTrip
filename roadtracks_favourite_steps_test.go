@@ -66,7 +66,7 @@ func initFavouriteScenarios(t *testing.T, sc *godog.ScenarioContext) {
 		if f.code == 200 {
 			in["saved"] = f.saved
 		}
-		o, err := runNode(t, "static/js/mark_harness.mjs", in)
+		o, err := runNode(t, "jstest/mark_harness.mjs", in)
 		if err != nil {
 			return err
 		}

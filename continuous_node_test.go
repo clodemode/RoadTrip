@@ -82,7 +82,7 @@ func initContinuousNodeScenarios(t *testing.T, sc *godog.ScenarioContext) {
 		if w.ceiling > 0 {
 			in["ceiling"], in["bytes"] = w.ceiling, 1000
 		}
-		o, err := runNode(t, "static/js/continuous_harness.mjs", in)
+		o, err := runNode(t, "jstest/continuous_harness.mjs", in)
 		w.out = o
 		return err
 	}
@@ -620,7 +620,7 @@ func initContinuousNodeScenarios(t *testing.T, sc *godog.ScenarioContext) {
 	var dt map[string]any
 	sc.Step(`^the driver asks Chester and Chester never answers$`, func() error {
 		var err error
-		dt, err = runNode(t, "static/js/drive_tracks_harness.mjs", map[string]any{"hang": true, "askMs": 50})
+		dt, err = runNode(t, "jstest/drive_tracks_harness.mjs", map[string]any{"hang": true, "askMs": 50})
 		return err
 	})
 	sc.Step(`^the card is told "([^"]*)"$`, func(want string) error {
@@ -649,12 +649,12 @@ func initContinuousNodeScenarios(t *testing.T, sc *godog.ScenarioContext) {
 	sc.Step(`^the frame script runs in the top window on "([^"]*)"$`, func(p string) error {
 		var err error
 		topPage = p
-		fr, err = runNode(t, "static/js/frame_harness.mjs", map[string]any{"kind": "load", "top": true, "page": p})
+		fr, err = runNode(t, "jstest/frame_harness.mjs", map[string]any{"kind": "load", "top": true, "page": p})
 		return err
 	})
 	sc.Step(`^the frame script runs in the top window on the sign-in page "([^"]*)"$`, func(p string) error {
 		var err error
-		fr, err = runNode(t, "static/js/frame_harness.mjs", map[string]any{"kind": "load", "top": true, "page": p, "login": true})
+		fr, err = runNode(t, "jstest/frame_harness.mjs", map[string]any{"kind": "load", "top": true, "page": p, "login": true})
 		return err
 	})
 	sc.Step(`^the page is loaded again at "([^"]*)"$`, func(want string) error {
@@ -679,7 +679,7 @@ func initContinuousNodeScenarios(t *testing.T, sc *godog.ScenarioContext) {
 		return fmt.Errorf("reports %v", fr["reports"])
 	})
 	sc.Step(`^a link to "([^"]*)" in the top window is left as "([^"]*)"$`, func(h, want string) error {
-		o, err := runNode(t, "static/js/frame_harness.mjs", map[string]any{"kind": "link", "href": h, "top": true, "page": topPage})
+		o, err := runNode(t, "jstest/frame_harness.mjs", map[string]any{"kind": "link", "href": h, "top": true, "page": topPage})
 		if err != nil {
 			return err
 		}
@@ -692,7 +692,7 @@ func initContinuousNodeScenarios(t *testing.T, sc *godog.ScenarioContext) {
 	// --- the frame script ---------------------------------------------------------
 	sc.Step(`^the frame script runs on a page of this site$`, func() error { return nil })
 	link := func(href, target string) (map[string]any, error) {
-		return runNode(t, "static/js/frame_harness.mjs", map[string]any{"kind": "link", "href": href, "target": target})
+		return runNode(t, "jstest/frame_harness.mjs", map[string]any{"kind": "link", "href": href, "target": target})
 	}
 	sc.Step(`^a link to "([^"]*)" opens a new tab$`, func(h string) error {
 		o, err := link(h, "")
@@ -749,7 +749,7 @@ func initContinuousNodeScenarios(t *testing.T, sc *godog.ScenarioContext) {
 		return nil
 	})
 	form := func(method, action, target string) (map[string]any, error) {
-		return runNode(t, "static/js/frame_harness.mjs", map[string]any{"kind": "form", "method": method, "action": action, "target": target})
+		return runNode(t, "jstest/frame_harness.mjs", map[string]any{"kind": "form", "method": method, "action": action, "target": target})
 	}
 	sc.Step(`^a post form to "([^"]*)" is sent with embed=1$`, func(a string) error {
 		o, err := form("post", a, "")

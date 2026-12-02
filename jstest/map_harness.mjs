@@ -211,10 +211,10 @@ const ctx = {
 };
 ctx.window = Object.assign(ctx, { RIDE: i.data, RIDE_TRACKS: (i.tracks && i.tracks.tracks) ? i.tracks : undefined, addEventListener: win.addEventListener });
 vm.createContext(ctx);
-vm.runInContext(readFileSync(new URL('./nowplaying.js', import.meta.url), 'utf8'), ctx);
+vm.runInContext(readFileSync(new URL('../static/js/nowplaying.js', import.meta.url), 'utf8'), ctx);
 // map_common.js is the one place the Ride, leg and Plan maps take their options and buttons from.
-try { vm.runInContext(readFileSync(new URL('./map_common.js', import.meta.url), 'utf8'), ctx); } catch (e) { if (e.code !== 'ENOENT') throw e; }
-vm.runInContext(readFileSync(new URL('./map.js', import.meta.url), 'utf8'), ctx);
+try { vm.runInContext(readFileSync(new URL('../static/js/map_common.js', import.meta.url), 'utf8'), ctx); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+vm.runInContext(readFileSync(new URL('../static/js/map.js', import.meta.url), 'utf8'), ctx);
 const snap = () => ({ zoom: state.zoom, center: state.center ? { x: Math.round(state.center.x * 1000) / 1000, y: Math.round(state.center.y * 1000) / 1000 } : null });
 trace.opening = snap();
 const fireEl = (ev, e) => (el.listeners[ev] || []).forEach((f) => f(e));

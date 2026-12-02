@@ -5,7 +5,7 @@
  * /tracks/<name>/audio, which the server checks and sends on. Nothing starts by
  * itself: when a track ends the next NEWER row in the list is played, so a
  * visitor who tapped once can listen along with the drive. The pure parts are
- * tested in listen_test.mjs; the page wiring below only runs in a browser. */
+ * tested in jstest/listen_test.mjs; the page wiring below only runs in a browser. */
 (function () {
   'use strict';
 

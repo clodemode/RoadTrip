@@ -100,7 +100,7 @@ func initListenInnCardScenarios(t *testing.T, sc *godog.ScenarioContext, np *npW
 			return nil
 		}
 		play := map[string]any{"id": "a1", "track": "T", "artist": "R", "album": "A", "started_at": "2026-11-12T12:00:00Z", "lat": 40.0, "lng": -100.0}
-		o, err := runNode(t, "static/js/map_harness.mjs", map[string]any{
+		o, err := runNode(t, "jstest/map_harness.mjs", map[string]any{
 			"data":   map[string]any{"legs": []any{}, "tracks": []any{}, "checkpoints": []any{}, "sights": []any{}, "posts": []any{}},
 			"size":   map[string]int{"w": 375, "h": 380},
 			"tracks": map[string]any{"now": nil, "last": play, "tracks": []any{play}}})

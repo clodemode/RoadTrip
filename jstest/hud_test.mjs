@@ -26,7 +26,7 @@ function loadHud() {
     encodeURIComponent, Date, Math, JSON, Promise, console,
   };
   ctx.window.document = ctx.document;
-  vm.runInNewContext(readFileSync(new URL('./hud.js', import.meta.url), 'utf8'), ctx);
+  vm.runInNewContext(readFileSync(new URL('../static/js/hud.js', import.meta.url), 'utf8'), ctx);
   return { calls, fix: (lat, lng) => geoOk({ coords: { latitude: lat, longitude: lng, accuracy: 10 } }) };
 }
 const settle = () => new Promise((r) => setImmediate(r));
@@ -56,7 +56,7 @@ test('a fix with nothing in flight asks at once, and no extra request follows', 
 test('telemetryBody builds the body and refuses any coordinate key at any depth', () => {
   const mod = { exports: {} };
   const ctx = { module: mod, document: { getElementById: () => null, addEventListener() {} }, window: { addEventListener() {} }, navigator: {} };
-  vm.runInNewContext(readFileSync(new URL('./hud.js', import.meta.url), 'utf8'), ctx);
+  vm.runInNewContext(readFileSync(new URL('../static/js/hud.js', import.meta.url), 'utf8'), ctx);
   const { telemetryBody } = mod.exports;
   assert.deepEqual(JSON.parse(telemetryBody('geo_error', { code: 1 })), { event: 'geo_error', fields: { code: 1 } });
   assert.equal(telemetryBody('nav_tap', { app: 'waze', hidden: false }) !== null, true);
@@ -76,7 +76,7 @@ test('a server-held simulated drive never asks the phone and asks without a posi
     fetch(url) { calls.push(url); return new Promise(() => {}); },
     encodeURIComponent, Date, Math, JSON, Promise, console,
   };
-  vm.runInNewContext(readFileSync(new URL('./hud.js', import.meta.url), 'utf8'), ctx);
+  vm.runInNewContext(readFileSync(new URL('../static/js/hud.js', import.meta.url), 'utf8'), ctx);
   assert.equal(watched, 0, 'navigator.geolocation is not called');
   assert.equal(calls[0], '/driver/hud.json');
 });
@@ -84,7 +84,7 @@ test('a server-held simulated drive never asks the phone and asks without a posi
 function loadExports() {
   const mod = { exports: {} };
   const ctx = { module: mod, document: { getElementById: () => null, addEventListener() {} }, window: { addEventListener() {} }, navigator: {} };
-  vm.runInNewContext(readFileSync(new URL('./hud.js', import.meta.url), 'utf8'), ctx);
+  vm.runInNewContext(readFileSync(new URL('../static/js/hud.js', import.meta.url), 'utf8'), ctx);
   return mod.exports;
 }
 
@@ -124,7 +124,7 @@ test('the card\'s Ask Chester tap unlocks first, then posts source=drivetracks w
     encodeURIComponent, Date, Math, JSON, Promise, URLSearchParams, TextDecoder, console,
   };
   ctx.window.fetch = ctx.fetch; ctx.window.document = ctx.document;
-  vm.runInNewContext(readFileSync(new URL('./hud.js', import.meta.url), 'utf8'), ctx);
+  vm.runInNewContext(readFileSync(new URL('../static/js/hud.js', import.meta.url), 'utf8'), ctx);
   assert.equal(ctx.window.RTHud.fix(), null, 'no fix, nothing to send');
   assert.equal(ctx.window.RTDriveTracks.body(null), 'source=drivetracks');
   geoOk({ coords: { latitude: 30.2672, longitude: -97.7431, accuracy: 10 } });
@@ -140,7 +140,7 @@ test('the card\'s Ask Chester tap unlocks first, then posts source=drivetracks w
 test('the stop row: Navigate follows the chosen maps link, Check in only inside the radius', () => {
   const mod = { exports: {} };
   const ctx = { module: mod, document: { getElementById: () => null, addEventListener() {} }, window: { addEventListener() {} }, navigator: {} };
-  vm.runInNewContext(readFileSync(new URL('./hud.js', import.meta.url), 'utf8'), ctx);
+  vm.runInNewContext(readFileSync(new URL('../static/js/hud.js', import.meta.url), 'utf8'), ctx);
   const stopRowState = (h) => JSON.parse(JSON.stringify(mod.exports.stopRowState(h)));  // out of the vm realm, so deepEqual compares plain objects
   const base = { drive_started: true, has_next: true, nav_to: 'the map point for Birch Gate', waze: 'https://waze.example/w', nav_href: 'https://maps.example/g' };
   const at = stopRowState({ ...base, check_in_id: 7, check_in_name: 'Birch Gate' });

@@ -9,7 +9,7 @@ function load(file) {
   vm.runInNewContext(readFileSync(new URL(file, import.meta.url), 'utf8'), ctx);
   return ctx.module.exports;
 }
-const P = load('./player.js');
+const P = load('../static/js/player.js');
 
 test('nextPlayable skips tracks with no address and says -1 at the end', () => {
   const t = [{ src: 'a' }, { src: null }, { src: 'c' }, { src: null }];
@@ -47,7 +47,7 @@ test('a play() that throws or rejects never breaks the unlock', async () => {
 });
 
 test('hud telemetry never carries an address', () => {
-  const H = load('./hud.js');
+  const H = load('../static/js/hud.js');
   assert.equal(H.telemetryBody('player', { src: 'https://x.example.test/a?sig=1' }), null);
   assert.equal(H.telemetryBody('player', { nested: { u: '//x.example.test/a' } }), null);
   assert.ok(H.telemetryBody('nav_tap', { app: 'waze', mode: 'trip' }));
@@ -55,7 +55,7 @@ test('hud telemetry never carries an address', () => {
 
 test('toggleCard opens and closes the card body and says so', async () => {
   const { createRequire } = await import('node:module');
-  const { toggleCard } = createRequire(import.meta.url)('./player.js');
+  const { toggleCard } = createRequire(import.meta.url)('../static/js/player.js');
   const attrs = {}; const btn = { setAttribute: (k, v) => { attrs[k] = v; } };
   const body = { hidden: true };
   assert.equal(toggleCard(btn, body), true);

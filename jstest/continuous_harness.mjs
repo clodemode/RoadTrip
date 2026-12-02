@@ -1,7 +1,7 @@
 // Runs player.js (the shell's player, with its nest) against a fake page and a
 // scripted network, and prints what the audio element and the network saw.
 // Read by continuous_node_test.go; handy by hand:
-//   echo '{"tracks":4,"actions":[{"do":"open","album":42}]}' | node static/js/continuous_harness.mjs
+//   echo '{"tracks":4,"actions":[{"do":"open","album":42}]}' | node jstest/continuous_harness.mjs
 // Input: {tracks, actions, fetchMode: ok|cors|expired|hang, ceiling, bytes}.
 // Actions: open, frameTap, frameLoad{path,search,hash}, ended{times}, pause, signOut, settle.
 import { readFileSync } from 'node:fs';
@@ -79,7 +79,7 @@ const ctx = { console: { log: (...a) => out.logs.push(a.join(' ')), warn: (...a)
 ctx.window = ctx; ctx.addEventListener = () => {};
 ctx.RTDriveTracks = () => Promise.resolve();
 vm.createContext(ctx);
-vm.runInContext(readFileSync(new URL('./player.js', import.meta.url), 'utf8'), ctx);
+vm.runInContext(readFileSync(new URL('../static/js/player.js', import.meta.url), 'utf8'), ctx);
 const P = ctx.RTPlayer;
 // which song each created blob holds: the download that made it
 out.createdSong = [];

@@ -32,7 +32,7 @@ scopes "$MAP" README.md docs/hosting.md;              expect "two prose paths ru
 scopes "$MAP" store.go;                               expect "a product Go file runs unit and features, with the guard set" 0 static,unit,features
 scopes "$MAP" README.md store.go;                     expect "prose beside code does not hide the code" 0 static,unit,features
 scopes "$MAP" features/x.feature x_steps_test.go;     expect "a scenario and its bindings run features alone" 0 static,features
-scopes "$MAP" static/js/hud_test.mjs;                 expect "a browser script's own test runs js alone" 0 static,js
+scopes "$MAP" jstest/hud_test.mjs;                     expect "a browser script's own test runs js alone" 0 static,js
 scopes "$MAP" static/js/hud.js;                       expect "a browser script runs js, unit and features" 0 static,js,unit,features
 scopes "$MAP" templates/index.html;                   expect "a template runs unit and features" 0 static,unit,features
 scopes "$MAP" Dockerfile;                             expect "the image recipe builds the image" 0 static,image

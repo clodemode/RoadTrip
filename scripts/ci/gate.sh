@@ -157,7 +157,7 @@ scope_js() {
   local t0 rc=0 n log="$LOG_DIR/js.log"; t0=$(date +%s)
   # TAP, so each test is one `ok N - <name>` line whatever the node version.
   # shellcheck disable=SC2086
-  node --test --test-reporter=tap ${GATE_JS_TESTS:-static/js/*_test.mjs} > "$log" 2>&1 || rc=1
+  node --test --test-reporter=tap ${GATE_JS_TESTS:-jstest/*_test.mjs} > "$log" 2>&1 || rc=1
   # node reports a test FILE that holds no test as one passing test named by
   # its path, so a count of passes alone calls an empty file green (the rig
   # scripts/ci/tests/test_scopes.sh caught exactly that). Count the tests that

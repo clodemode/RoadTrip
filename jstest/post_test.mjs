@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
-const { askLocation } = createRequire(import.meta.url)('./post.js');
+const { askLocation } = createRequire(import.meta.url)('../static/js/post.js');
 
 test('the phone is asked for its location at once, and the fix is reported as 4 dp strings', () => {
   const calls = [];
@@ -22,7 +22,7 @@ test('a refused or missing location reports an error and never throws', () => {
   assert.equal(err.code, 0);
 });
 
-const { carriesPhoto, noteBlocked, autoSubmit, changedInMore, sendDecision, FIX_WAIT_MS, locationReason } = createRequire(import.meta.url)('./post.js');
+const { carriesPhoto, noteBlocked, autoSubmit, changedInMore, sendDecision, FIX_WAIT_MS, locationReason } = createRequire(import.meta.url)('../static/js/post.js');
 
 test('every post type but a note carries a photo', () => {
   assert.equal(carriesPhoto('note'), false);
@@ -89,7 +89,7 @@ test('a page that is not HTTPS says so instead of "denied"', () => {
 });
 
 test('ladderChoice offers the best source and never picks No pin itself', () => {
-  const { ladderChoice } = createRequire(import.meta.url)('./post.js');
+  const { ladderChoice } = createRequire(import.meta.url)('../static/js/post.js');
   assert.equal(ladderChoice(true, true, true), 'exif');
   assert.equal(ladderChoice(false, true, true), 'browser');
   assert.equal(ladderChoice(false, false, true), 'checkpoint');
@@ -97,14 +97,14 @@ test('ladderChoice offers the best source and never picks No pin itself', () => 
 });
 
 test('uploadingLabel says what is happening', () => {
-  const { uploadingLabel } = createRequire(import.meta.url)('./post.js');
+  const { uploadingLabel } = createRequire(import.meta.url)('../static/js/post.js');
   assert.equal(uploadingLabel(true, true), 'Starting the drive…');
   assert.equal(uploadingLabel(false, true), 'Posting…');
   assert.equal(uploadingLabel(false, false), 'Posting…');
 });
 
 test('paintThenSend waits two frames so the label is drawn, and sends once', () => {
-  const { paintThenSend } = createRequire(import.meta.url)('./post.js');
+  const { paintThenSend } = createRequire(import.meta.url)('../static/js/post.js');
   const frames = []; let timer = null; let sent = 0;
   paintThenSend((f) => frames.push(f), (f) => { timer = f; }, () => { sent++; });
   assert.equal(sent, 0, 'nothing is sent before the page has painted');
@@ -117,7 +117,7 @@ test('paintThenSend waits two frames so the label is drawn, and sends once', () 
 });
 
 test('paintThenSend still sends if the browser never gives a frame', () => {
-  const { paintThenSend } = createRequire(import.meta.url)('./post.js');
+  const { paintThenSend } = createRequire(import.meta.url)('../static/js/post.js');
   let timer = null; let sent = 0;
   paintThenSend(() => {}, (f) => { timer = f; }, () => { sent++; });
   timer();

@@ -1,6 +1,9 @@
 # Build a static binary, ship it on scratch. No runtime, no package manager,
 # nothing to patch — which is the point: nobody is patching anything from a car.
-FROM golang:1.26-alpine AS build
+# The builder is pinned by digest (the multi-arch index of golang:1.26.11-alpine,
+# resolved 2026-12-02), so a rebuild of the same commit uses the same toolchain.
+# Move the tag and the digest together, with go.mod.
+FROM golang:1.26.11-alpine@sha256:ecb67f987aa1a57794c91d19ade7ae0209f2f0f5496aaef9e6ae85ddf92d02ab AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download

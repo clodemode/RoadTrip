@@ -33,3 +33,19 @@ Feature: Every answer carries the transport and content headers, and the player 
       | /static/js/        |
       | /media/            |
       | /media/.upload-123 |
+
+  # todo: todo-roadtrip-audit-2026-11-16-headers-supply-chain-and-self-host-defaults-no-hsts-or-nosniff-flyctl-action-on-master-and-fly-toml-ships-this-sites-url
+  Scenario Outline: A browser script is served, its own test and harness are not
+    The node tests and harnesses that drive the browser scripts live outside
+    the embedded static tree, so the site never hands them out.
+
+    When a visitor asks for "<address>"
+    Then the site answers <code>
+
+    Examples:
+      | address                        | code |
+      | /static/js/hud.js              | 200  |
+      | /static/js/hud_test.mjs        | 404  |
+      | /static/js/sim_test.mjs        | 404  |
+      | /static/js/map_harness.mjs     | 404  |
+      | /static/js/frame_harness.mjs   | 404  |
