@@ -208,19 +208,26 @@ func buildHUDFor(ride *Ride, legs []Leg, now time.Time, lat, lng *float64, movin
 			alongs[i] = a
 		}
 	}
-	// Without a fix, the furthest arrival on this leg stands in for "where we are".
-	haveBase := onLine
+	// Without a fix, the furthest arrival on this leg stands in for "where we
+	// are" only to pick the next stop. It is not where the car is, so the miles
+	// left say where they are measured from and nothing live is drawn from them.
+	var baseName string
 	if !onLine && !offRoute && haveLine {
 		for i, c := range cps {
 			if c.ArrivedAt != "" && alongs[i] >= posAlong {
-				posAlong, haveBase = alongs[i], true
+				posAlong, baseName = alongs[i], c.Name
 			}
 		}
 	}
-	if haveLine && haveBase {
+	// The base still decides which routing points are passed: an arrival is
+	// a place the car has been.
+	haveBase := onLine || baseName != ""
+	if haveLine && onLine {
 		h.HaveMiles = true
 		h.MilesDoneN, h.MilesLeftN = posAlong*kmToMi, math.Max(0, (totalKm-posAlong)*kmToMi)
 		h.MilesDone, h.MilesLeft = hudMiles(h.MilesDoneN), hudMiles(h.MilesLeftN)
+	} else if haveLine && baseName != "" {
+		h.MilesLeft = hudMiles(math.Max(0, (totalKm-posAlong)*kmToMi)) + " from " + baseName
 	} else if leg.EstMiles > 0 {
 		h.MilesLeft = hudMiles(leg.EstMiles) + " planned"
 	}
@@ -289,7 +296,7 @@ func buildHUDFor(ride *Ride, legs []Leg, now time.Time, lat, lng *float64, movin
 	if nextIdx >= 0 {
 		c := cps[nextIdx]
 		h.HasNext, h.NextName = true, c.Name
-		if haveLine && haveBase {
+		if haveLine && onLine {
 			h.NextMiles = hudMiles((alongs[nextIdx] - posAlong) * kmToMi)
 		}
 		// A private place is a snapped cell: its links go to its address when

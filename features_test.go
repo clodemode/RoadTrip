@@ -79,6 +79,7 @@ func TestFeatures(t *testing.T) {
 				initPrivateRideScenarios(t, sc)
 				initChesterSourcesScenarios(t, sc)
 				initAimlessHoursScenarios(t, sc)
+				initMilesLeftScenarios(sc)
 			}()
 		},
 		Options: &godog.Options{
