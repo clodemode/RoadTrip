@@ -22,6 +22,7 @@ type ttStub struct {
 	near                 atomic.Int32
 	nearBody             map[string]string   // poiSearch answers by query word
 	nearReq              []map[string]string // lat, lon, radius of each poiSearch call
+	nearHours            []string            // the openingHours param of each poiSearch call
 	geoBody, routeStatus string
 	geoReq               []url.Values // the query of each fuzzy-search call
 	routeBody            string
@@ -79,6 +80,7 @@ func newTT(t *testing.T) *ttStub {
 			qs := r.URL.Query()
 			s.mu.Lock()
 			s.nearReq = append(s.nearReq, map[string]string{"q": q, "lat": qs.Get("lat"), "lon": qs.Get("lon"), "radius": qs.Get("radius")})
+			s.nearHours = append(s.nearHours, qs.Get("openingHours"))
 			s.mu.Unlock()
 			body, known := s.nearBody[q]
 			if !known {

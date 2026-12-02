@@ -72,21 +72,58 @@ const (
 var chesterEfforts = map[string]bool{"low": true, "medium": true, "high": true, "xhigh": true, "max": true}
 
 // chesterSearchTool is the version of the web search tool every question is
-// sent with (searchTool builds it), and chesterSearchModels is every model
-// that version is documented for. A model that is not here would start
-// cleanly and then fail every question, so it is refused when the settings
-// are read. A new tool version or a new model changes both together.
+// sent with (searchTool builds it). chesterModels is the one table of what
+// each model is documented for: Search, that tool version (a model without
+// it would start cleanly and then fail every question, so it is refused when
+// the settings are read), and Fallback, the default server-side fallback
+// opt-in (sent only to a model that has it: chesterFallbackModel). A new tool
+// version or a new model changes this table and nothing else.
 const chesterSearchTool = "web_search_20260209"
 
-var chesterSearchModels = []string{
-	"claude-opus-5-5", "claude-opus-5", "claude-opus-4-8", "claude-opus-4-7", "claude-opus-4-6",
-	"claude-sonnet-5-5", "claude-sonnet-5", "claude-sonnet-4-6",
+var chesterModels = []struct {
+	Model            string
+	Search, Fallback bool
+}{
+	{"claude-opus-5-5", true, true},
+	{"claude-opus-5", true, true},
+	{"claude-opus-4-8", true, false},
+	{"claude-opus-4-7", true, false},
+	{"claude-opus-4-6", true, false},
+	{"claude-sonnet-5-5", true, true},
+	{"claude-sonnet-5", true, false},
+	{"claude-sonnet-4-6", true, false},
+	// Documented for the fallback; not admitted for the search tool here.
+	{"claude-fable-5-2", false, true},
+	{"claude-fable-5-1", false, true},
 }
 
+// chesterSearchModels is every model the search tool version is documented
+// for, in table order, for the settings check and its message.
+var chesterSearchModels = func() []string {
+	var out []string
+	for _, m := range chesterModels {
+		if m.Search {
+			out = append(out, m.Model)
+		}
+	}
+	return out
+}()
+
 func chesterSearchModel(model string) bool {
-	for _, m := range chesterSearchModels {
-		if m == model {
-			return true
+	for _, m := range chesterModels {
+		if m.Model == model {
+			return m.Search
+		}
+	}
+	return false
+}
+
+// chesterFallbackModel reports whether the default fallback opt-in is
+// documented for model; a model it is not documented for is never sent it.
+func chesterFallbackModel(model string) bool {
+	for _, m := range chesterModels {
+		if m.Model == model {
+			return m.Fallback
 		}
 	}
 	return false
@@ -497,6 +534,32 @@ type chesterPlace struct {
 	Why   string `json:"why"`
 	URL   string `json:"url,omitempty"`
 	Night string `json:"night,omitempty"` // lodging: the night it is for, YYYY-MM-DD
+}
+
+// chesterSource is one page a web search returned: its title and its plain
+// http or https address (cleanURL), never its content.
+type chesterSource struct {
+	Title string `json:"title"`
+	URL   string `json:"url"`
+}
+
+// chesterMaxSources caps the pages one question keeps.
+const chesterMaxSources = 40
+
+// addChesterSource keeps a page the web search returned: its address only
+// when cleanURL takes it (the same check a place card's address gets), its
+// title as one plain line, each address once.
+func addChesterSource(list []chesterSource, title, addr string) []chesterSource {
+	addr = cleanURL(addr)
+	if addr == "" || len(list) >= chesterMaxSources {
+		return list
+	}
+	for _, s := range list {
+		if s.URL == addr {
+			return list
+		}
+	}
+	return append(list, chesterSource{Title: cleanLine(title, 200), URL: addr})
 }
 
 // chesterLink is one way out to another tool, built by the server.
@@ -1111,6 +1174,8 @@ type chesterResult struct {
 	Podcasts []chesterPodcastCard // the episode card, built by the server
 	// MusicDown is true when a library search could not reach the library.
 	MusicDown bool
+	// Sources is every page the web search returned, title and plain address.
+	Sources []chesterSource
 	// Proposal is the one route switch Chester proposed that the plan checks
 	// out; nil when none, or when every one was dropped (Notes says why).
 	Proposal *chesterProposalCard
@@ -1253,10 +1318,7 @@ func (c *Chester) ask(ctx context.Context, mode string, cx *chesterContext, ques
 		casts = newChesterPodcastRun(cx.podcasts)
 		params.Tools = append(params.Tools, chesterPodcastTools()...)
 	}
-	if c.cfg.Fallback {
-		params.Fallbacks = anthropic.BetaFallbacksParamOfDefault()
-		params.Betas = []anthropic.AnthropicBeta{anthropic.AnthropicBetaServerSideFallback2026_07_01}
-	}
+	c.setFallback(&params)
 
 	var answer strings.Builder
 	var placeInputs, leanInputs []string
@@ -1366,6 +1428,7 @@ rounds:
 			res.Notes = append(res.Notes, "the first model ("+string(params.Model)+") was unavailable (API "+
 				strconv.Itoa(down.StatusCode)+"), so the question was asked again on the backup model ("+m.Backup+")")
 			params.Model = anthropic.Model(m.Backup)
+			c.setFallback(&params)
 			round--
 			continue
 		}
@@ -1390,8 +1453,13 @@ rounds:
 		for _, b := range msg.Content {
 			switch b.Type {
 			case "web_search_tool_result":
-				if code := b.AsWebSearchToolResult().Content.ErrorCode; code != "" {
+				content := b.AsWebSearchToolResult().Content
+				if code := content.ErrorCode; code != "" {
 					res.Notes = append(res.Notes, "a web search failed: "+string(code))
+					continue
+				}
+				for _, page := range content.AsBetaWebSearchResultBlockArray() {
+					res.Sources = addChesterSource(res.Sources, page.Title, page.URL)
 				}
 			case "fallback":
 				res.Notes = append(res.Notes, "the first model declined and another answered")
@@ -1648,6 +1716,25 @@ func chesterWithdrawSearches(params *anthropic.BetaMessageNewParams, music, pods
 	params.Betas = append(params.Betas, anthropic.AnthropicBetaMidConversationToolChanges2026_07_01)
 }
 
+// setFallback sends the default fallback opt-in, with its beta, when it is on
+// and documented for the model the request names (chesterFallbackModel), and
+// takes it off otherwise: a backup model is judged on its own. Every other
+// beta the request carries is kept.
+func (c *Chester) setFallback(params *anthropic.BetaMessageNewParams) {
+	var betas []anthropic.AnthropicBeta
+	for _, b := range params.Betas {
+		if b != anthropic.AnthropicBetaServerSideFallback2026_07_01 {
+			betas = append(betas, b)
+		}
+	}
+	params.Betas = betas
+	params.Fallbacks = anthropic.BetaFallbacksParamUnion{}
+	if c.cfg.Fallback && chesterFallbackModel(string(params.Model)) {
+		params.Fallbacks = anthropic.BetaFallbacksParamOfDefault()
+		params.Betas = append(params.Betas, anthropic.AnthropicBetaServerSideFallback2026_07_01)
+	}
+}
+
 // chesterNeverSent reports whether a request failed before it left: the
 // connection to the API could not be opened at all. Every other failure
 // without a final count is charged as if the request ran, because it may have.
@@ -1760,6 +1847,9 @@ type ChesterQuery struct {
 	Music []chesterMusicCard `json:"music"`
 	// Podcasts is the episode card the question showed, as the page got it.
 	Podcasts []chesterPodcastCard `json:"podcasts"`
+	// Sources is every page the web search returned for the question, as
+	// {title, url}, each address a plain http or https one; [] when none.
+	Sources []chesterSource `json:"sources"`
 	// Proposal is the route switch Chester proposed on this question, as
 	// {option, choice, why, outcome}; absent when it proposed none.
 	Proposal     json.RawMessage `json:"proposal,omitempty"`
@@ -1832,6 +1922,10 @@ func (s *Store) InsertChesterQuery(q *ChesterQuery) error {
 	if err != nil || q.Podcasts == nil {
 		podcasts = []byte("[]")
 	}
+	sources, err := json.Marshal(q.Sources)
+	if err != nil || q.Sources == nil {
+		sources = []byte("[]")
+	}
 	usage := q.UsageJSON
 	if len(usage) == 0 || !json.Valid(usage) {
 		usage = json.RawMessage("[]")
@@ -1839,12 +1933,12 @@ func (s *Store) InsertChesterQuery(q *ChesterQuery) error {
 	res, err := s.db.Exec(`INSERT INTO chester_queries
 	  (ride_slug,asked_at,tz,mode,preset,question,prompt_version,model,served_model,effort,first_ms,total_ms,
 	   tokens_in,tokens_out,cache_read,cache_write,searches,usd,answer,places,stop_reason,error,note,
-	   pos_lat,pos_lng,pos_source,pos_label,partial,usd_estimated,answer_synth,usage_json,user,proposal,music,podcasts)
-	  VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+	   pos_lat,pos_lng,pos_source,pos_label,partial,usd_estimated,answer_synth,usage_json,user,proposal,music,podcasts,sources)
+	  VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		q.Ride, q.AskedAt, q.TZ, q.Mode, q.Preset, q.Question, q.PromptVersion, q.Model, q.ServedModel, q.Effort,
 		q.FirstMS, q.TotalMS, q.TokensIn, q.TokensOut, q.CacheRead, q.CacheWrite, q.Searches, q.USD,
 		q.Answer, string(places), q.StopReason, q.Error, q.Note, q.PosLat, q.PosLng, q.PosSource, q.PosLabel,
-		q.Partial, q.USDEstimated, q.AnswerSynth, string(usage), q.User, string(q.Proposal), string(music), string(podcasts))
+		q.Partial, q.USDEstimated, q.AnswerSynth, string(usage), q.User, string(q.Proposal), string(music), string(podcasts), string(sources))
 	if err != nil {
 		return err
 	}
@@ -1855,18 +1949,18 @@ func (s *Store) InsertChesterQuery(q *ChesterQuery) error {
 const chesterCols = `id,ride_slug,asked_at,tz,mode,preset,question,prompt_version,model,served_model,effort,
   first_ms,total_ms,tokens_in,tokens_out,cache_read,cache_write,searches,usd,answer,places,stop_reason,error,note,
   pos_lat,pos_lng,pos_source,pos_label,verdict,checked_against,verdict_note,chester_value,reference_value,
-  value_unit,verdict_at,partial,usd_estimated,answer_synth,usage_json,user,proposal,COALESCE(music,'[]'),COALESCE(podcasts,'[]')`
+  value_unit,verdict_at,partial,usd_estimated,answer_synth,usage_json,user,proposal,COALESCE(music,'[]'),COALESCE(podcasts,'[]'),COALESCE(sources,'[]')`
 
 func scanChester(sc interface{ Scan(...any) error }) (ChesterQuery, error) {
 	var q ChesterQuery
-	var places, usage, proposal, music, podcasts string
+	var places, usage, proposal, music, podcasts, sources string
 	var first sql.NullInt64
 	var lat, lng, cv, rv sql.NullFloat64
 	err := sc.Scan(&q.ID, &q.Ride, &q.AskedAt, &q.TZ, &q.Mode, &q.Preset, &q.Question, &q.PromptVersion,
 		&q.Model, &q.ServedModel, &q.Effort, &first, &q.TotalMS, &q.TokensIn, &q.TokensOut, &q.CacheRead,
 		&q.CacheWrite, &q.Searches, &q.USD, &q.Answer, &places, &q.StopReason, &q.Error, &q.Note,
 		&lat, &lng, &q.PosSource, &q.PosLabel, &q.Verdict, &q.Checked, &q.VerdictNote, &cv, &rv, &q.Unit, &q.VerdictAt,
-		&q.Partial, &q.USDEstimated, &q.AnswerSynth, &usage, &q.User, &proposal, &music, &podcasts)
+		&q.Partial, &q.USDEstimated, &q.AnswerSynth, &usage, &q.User, &proposal, &music, &podcasts, &sources)
 	if err != nil {
 		return q, err
 	}
@@ -1897,6 +1991,9 @@ func scanChester(sc interface{ Scan(...any) error }) (ChesterQuery, error) {
 	}
 	if err := json.Unmarshal([]byte(podcasts), &q.Podcasts); err != nil || q.Podcasts == nil {
 		q.Podcasts = []chesterPodcastCard{}
+	}
+	if err := json.Unmarshal([]byte(sources), &q.Sources); err != nil || q.Sources == nil {
+		q.Sources = []chesterSource{}
 	}
 	return q, nil
 }

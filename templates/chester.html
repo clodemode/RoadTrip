@@ -97,7 +97,8 @@
 
 <section class="ch-foot">
   <p class="muted small figure">Today: {{.Spent}} of {{.Cap}} used (the day runs on your own midnight). Quick asks {{.Quick.Model}} at {{.Quick.Effort}} effort;
-    Plan asks {{.Plan.Model}} at {{.Plan.Effort}} effort.</p>
+    Plan asks {{.Plan.Model}} at {{.Plan.Effort}} effort.
+    {{if .Quick.Backup}}A 5xx is asked again once on {{.Quick.Backup}}.{{else}}No backup model is set.{{end}}</p>
   <p><a class="btn btn-outline-primary ch-tap" href="/driver/chester/log">Open the log and rule on answers</a></p>
   <p><a class="btn btn-outline-primary ch-tap" href="/driver/chester/memory">What Chester remembers about you</a></p>
 </section>

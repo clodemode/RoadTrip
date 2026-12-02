@@ -350,8 +350,8 @@ func main() {
 		log.Printf("chester: disabled (%s)", why)
 	} else {
 		app.chester = newChester(cfg)
-		log.Printf("chester: enabled (quick %s at %s effort, plan %s at %s effort, limit $%.2f a day UTC)",
-			cfg.Quick.Model, cfg.Quick.Effort, cfg.Plan.Model, cfg.Plan.Effort, cfg.DailyUSD)
+		log.Printf("chester: enabled (quick %s at %s effort, plan %s at %s effort, backup %s, limit $%.2f a day UTC)",
+			cfg.Quick.Model, cfg.Quick.Effort, cfg.Plan.Model, cfg.Plan.Effort, firstOf(cfg.Quick.Backup, "off"), cfg.DailyUSD)
 		if cfg.baseURL != "" {
 			log.Printf("WARN chester: ANTHROPIC_BASE_URL is set, so questions go to that address and not to the API")
 		}

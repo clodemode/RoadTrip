@@ -51,6 +51,14 @@
     <p class="ch-question">{{.Question}}</p>
     {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
     {{if .Answer}}<div class="ch-answer ch-answer-log">{{.Answer}}</div>{{end}}
+    {{if .Sources}}
+    <details class="ch-sources">
+      <summary>Pages the search returned ({{len .Sources}})</summary>
+      <ul class="ch-source-list">
+        {{range .Sources}}<li><a class="ch-link" href="{{.URL}}" target="_blank" rel="noopener noreferrer nofollow">{{if .Title}}{{.Title}}{{else}}{{.URL}}{{end}}</a></li>{{end}}
+      </ul>
+    </details>
+    {{end}}
     {{if .AnswerSynth}}<p class="muted small">Not Chester's words: it named places and wrote nothing, so the site wrote this line from the cards.</p>{{end}}
     {{if .Partial}}
     <details class="cl-edit">
