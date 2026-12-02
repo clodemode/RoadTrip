@@ -259,10 +259,10 @@ func (a *App) routes() http.Handler {
 	mux.Handle("GET /chester", a.requireAuth(a.chesterPage))
 	mux.Handle("POST /chester/ask", a.requireRide(a.chesterAsk))
 	// Drop Pin: anyone signed in, driver or rider (drop_pin.go).
-	mux.Handle("POST /driver/pin", a.requireAuth(a.dropPin))
+	mux.Handle("POST /driver/pin", a.requireRide(a.dropPin))
 	mux.Handle("POST /driver/maps", a.requireAuth(a.setMapsApp))
 	mux.Handle("GET /chester/preferences", a.requireAuth(a.chesterPreferencesJSON))
-	mux.Handle("POST /chester/preferences", a.requireAuth(a.chesterPreferences))
+	mux.Handle("POST /chester/preferences", a.requireRide(a.chesterPreferences))
 	mux.Handle("GET /driver/chester/memory", a.requireAuth(a.chesterMemoryPage))
 	mux.Handle("POST /driver/chester/memory/clear", a.requireAuth(a.chesterMemoryClear))
 	mux.Handle("GET /driver/chester/log", a.requireAuth(a.chesterLog))
@@ -448,6 +448,24 @@ func (a *App) requireAdmin(next http.HandlerFunc) http.Handler {
 	})
 }
 
+// maxWriteBytes caps the body of a signed-in write that carries no photo and
+// no trip document: every such form is a few kilobytes. A handler may cap
+// tighter; nothing reads more than this.
+const maxWriteBytes = 1 << 20
+
+// writeBodyCap is the most a signed-in write to r's path may send: a post's
+// photo, a pushed trip, or an ordinary form.
+func writeBodyCap(r *http.Request) int64 {
+	p := r.URL.Path
+	switch {
+	case p == "/driver/post", strings.HasPrefix(p, "/driver/post/") && strings.HasSuffix(p, "/edit"):
+		return maxUploadBytes + (1 << 20)
+	case p == "/driver/trip":
+		return maxTripBytes + (1 << 20)
+	}
+	return maxWriteBytes
+}
+
 func (a *App) requireAuth(next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !a.auth.IsAuthed(r) {
@@ -468,6 +486,14 @@ func (a *App) requireAuth(next http.HandlerFunc) http.Handler {
 			log.Printf("refused: a signed-in %s %s came from another origin", r.Method, r.URL.Path)
 			http.Error(w, "this request came from another site", http.StatusForbidden)
 			return
+		}
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			limit := writeBodyCap(r)
+			if r.ContentLength > limit {
+				http.Error(w, "that is too large for this form", http.StatusRequestEntityTooLarge)
+				return
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -1645,7 +1671,7 @@ func (a *App) loginSubmit(w http.ResponseWriter, r *http.Request) {
 	}
 	username := strings.ToLower(strings.TrimSpace(r.PostFormValue("username")))
 	addr := clientAddr(r)
-	if no, wait := a.auth.brake.refused(addr, username); no {
+	if no, wait := a.auth.brake.refused(addr, username, a.auth.knownDevice(r, username)); no {
 		// Refused before the password is looked at, right or wrong.
 		a.melt.Event("login_refused", map[string]any{"reason": "too_many"})
 		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
@@ -1670,6 +1696,7 @@ func (a *App) loginSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.auth.Issue(w, a.secure, username)
+	a.auth.markKnownDevice(w, a.secure, username)
 	http.Redirect(w, r, safeNext(dropEmbed(safeNext(r.PostFormValue("next")))), http.StatusFound)
 }
 

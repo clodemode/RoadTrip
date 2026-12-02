@@ -1,6 +1,9 @@
 package main
 
 import (
+	"crypto/subtle"
+	"encoding/base64"
+	"net/http"
 	"net/url"
 	"strings"
 	"sync"
@@ -34,6 +37,36 @@ func safeNext(next string) string {
 		return home
 	}
 	return next
+}
+
+// knownDeviceCookie marks a browser that has signed in as a name before: the
+// name and an HMAC of it under the session key. It grants nothing but a pass
+// on the per-name brake, and only for that name.
+const knownDeviceCookie = "rt_known"
+
+const knownDeviceTTL = 365 * 24 * time.Hour
+
+// markKnownDevice sets the known-device mark for username, on the sign-in path only.
+func (a *Auth) markKnownDevice(w http.ResponseWriter, secure bool, username string) {
+	val := base64.RawURLEncoding.EncodeToString([]byte(username + "." + a.sign("known."+username)))
+	http.SetCookie(w, &http.Cookie{
+		Name: knownDeviceCookie, Value: val, Path: "/driver/login", HttpOnly: true,
+		Secure: secure, SameSite: http.SameSiteLaxMode, Expires: time.Now().Add(knownDeviceTTL),
+	})
+}
+
+// knownDevice reports whether r carries a valid known-device mark for username.
+func (a *Auth) knownDevice(r *http.Request, username string) bool {
+	c, err := r.Cookie(knownDeviceCookie)
+	if err != nil || username == "" {
+		return false
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(c.Value)
+	if err != nil {
+		return false
+	}
+	name, mac, ok := strings.Cut(string(raw), ".")
+	return ok && name == username && subtle.ConstantTimeCompare([]byte(a.sign("known."+name)), []byte(mac)) == 1
 }
 
 const (
@@ -79,8 +112,10 @@ func (b *loginBrake) count(key string, now time.Time) int {
 }
 
 // refused reports whether a sign-in from addr for username is over a limit,
-// and for how long.
-func (b *loginBrake) refused(addr, username string) (bool, time.Duration) {
+// and for how long. A known device (one that has signed in as username
+// before) is held to the per-address limit only: the per-name limit can be
+// spent by a stranger, and must not lock the trip-keeper out of her own phone.
+func (b *loginBrake) refused(addr, username string, known bool) (bool, time.Duration) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	now := b.now()
@@ -88,7 +123,7 @@ func (b *loginBrake) refused(addr, username string) (bool, time.Duration) {
 	if b.count(ka, now) >= loginAddrLimit {
 		return true, b.end[ka].Sub(now)
 	}
-	if b.count(ku, now) >= loginUserLimit {
+	if !known && b.count(ku, now) >= loginUserLimit {
 		return true, b.end[ku].Sub(now)
 	}
 	return false, 0

@@ -130,6 +130,42 @@ func initAuditSecurityScenarios(t *testing.T, sc *godog.ScenarioContext) {
 		return notRefused(doAs(t, w.app, w.users["admin"], method, addr, nil), "an admin")
 	})
 
+	sc.Step(`^(ann|bob) drops a pin at ([-0-9.]+), ([-0-9.]+)$`, func(who, lat, lng string) error {
+		w.rec = doAs(t, w.app, w.users[who], "POST", "/driver/pin", url.Values{"lat": {lat}, "lng": {lng}})
+		return nil
+	})
+	sc.Step(`^the ride the site shows has no trail point$`, func() error {
+		pts, err := w.app.store.TrailPoints(w.app.activeSlug())
+		if err != nil {
+			return err
+		}
+		if len(pts) != 0 {
+			return fmt.Errorf("the shown ride holds %d trail point(s): %+v", len(pts), pts)
+		}
+		return nil
+	})
+	sc.Step(`^bob saves the Chester preferences with a day end of (\d\d:\d\d) to (\d\d:\d\d)$`, func(from, to string) error {
+		w.rec = doAs(t, w.app, w.users["bob"], "POST", "/chester/preferences", url.Values{"day_end_from": {from}, "day_end_to": {to}})
+		return nil
+	})
+	sc.Step(`^the ride the site shows has no Chester preferences$`, func() error {
+		if v, ok := w.app.store.Meta(metaPrefsKey(w.app.activeSlug())); ok {
+			return fmt.Errorf("the shown ride has preferences: %s", v)
+		}
+		return nil
+	})
+	sc.Step(`^the site has RoadTracks switched on$`, func() error {
+		w.app.tracks = newRoadtracks(rtKey, newMO(t).srv.URL)
+		return nil
+	})
+	sc.Step(`^bob's player starts a track with the phone at ([-0-9.]+), ([-0-9.]+)$`, func(lat, lng string) error {
+		form := url.Values{"album_id": {"42"}, "album": {"Abbey Road"}, "artist": {"The Beatles"}, "track_idx": {"0"},
+			"position_s": {"0.4"}, "title": {"Come Together"}, "year": {"1969"}, "started": {"1760000000001"},
+			"lat": {lat}, "lng": {lng}}
+		w.rec = doAs(t, w.app, w.users["bob"], "POST", "/driver/roadtracks/state", form)
+		return nil
+	})
+
 	// --- sign-in -----------------------------------------------------------
 	sc.Step(`^a site with user ann whose password is known$`, func() error {
 		w.app = activeTripApp(t)
@@ -173,6 +209,39 @@ func initAuditSecurityScenarios(t *testing.T, sc *godog.ScenarioContext) {
 	sc.Step(`^no session is issued$`, func() error {
 		if c := sessionOf(w.rec); c != nil {
 			return fmt.Errorf("a session cookie was set")
+		}
+		return nil
+	})
+	sc.Step(`^ann has signed in once on her phone$`, func() error {
+		rec := w.signIn("ann", "pw-ann", "198.51.100.30", nil)
+		if sessionOf(rec) == nil {
+			return fmt.Errorf("the first sign-in answered %d", rec.Code)
+		}
+		w.devices["phone"] = nil
+		for _, c := range rec.Result().Cookies() {
+			if c.Name == knownDeviceCookie && c.Value != "" {
+				w.devices["phone"] = c
+			}
+		}
+		return nil
+	})
+	sc.Step(`^twenty wrong passwords for ann arrive from twenty addresses$`, func() error {
+		for i := 0; i < 20; i++ {
+			w.signIn("ann", fmt.Sprintf("wrong-%d", i), fmt.Sprintf("192.0.2.%d", 100+i), nil)
+		}
+		return nil
+	})
+	sc.Step(`^ann signs in on her phone from a new address with the right password$`, func() error {
+		w.rec = w.signInWith("ann", "pw-ann", "203.0.113.50", nil, w.devices["phone"])
+		return nil
+	})
+	sc.Step(`^ann sends a (\d+) MB body to "([^"]*)"$`, func(mb int, addr string) error {
+		w.rec = doAs(t, w.app, w.users["ann"], "POST", addr, url.Values{"title": {strings.Repeat("a", mb<<20)}})
+		return nil
+	})
+	sc.Step(`^the site does not answer (\d+)$`, func(code int) error {
+		if w.rec.Code == code {
+			return fmt.Errorf("answered %d: %s", code, firstLine(w.rec.Body.String()))
 		}
 		return nil
 	})
@@ -443,6 +512,11 @@ func (w *auditWorld) makePost(ride string) error {
 
 // signIn posts the sign-in form from one address, the way Fly's edge names it.
 func (w *auditWorld) signIn(user, pw, addr string, extra url.Values) *httptest.ResponseRecorder {
+	return w.signInWith(user, pw, addr, extra, nil)
+}
+
+// signInWith is signIn from a browser that carries cookie c (nil: none).
+func (w *auditWorld) signInWith(user, pw, addr string, extra url.Values, c *http.Cookie) *httptest.ResponseRecorder {
 	form := url.Values{"username": {user}, "password": {pw}}
 	for k, v := range extra {
 		form[k] = v
@@ -450,6 +524,9 @@ func (w *auditWorld) signIn(user, pw, addr string, extra url.Values) *httptest.R
 	req := httptest.NewRequest("POST", "/driver/login", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Fly-Client-IP", addr)
+	if c != nil {
+		req.AddCookie(c)
+	}
 	rec := httptest.NewRecorder()
 	w.app.routes().ServeHTTP(rec, req)
 	return rec

@@ -333,7 +333,9 @@ func (a *App) roadtracksState(w http.ResponseWriter, r *http.Request) {
 		if lat == nil || lng == nil {
 			lat, lng = a.simFix(r)
 		}
-		if lat != nil && lng != nil {
+		// A trail point is a write to the ride the site shows (and may stamp
+		// its departure), so only a driver of that ride leaves one.
+		if lat != nil && lng != nil && a.auth.mayRide(r, a.activeSlug(), a.activeSlug()) {
 			a.dropTrailPoint(*lat, *lng, trailSourcePlay, time.Now())
 		}
 	}
