@@ -102,7 +102,8 @@ func (a *App) funcs() template.FuncMap {
 			open := !c.IsStart && c.ArrivedAt == "" && c.SkippedAt == ""
 			return stopRow{Checkpoint: c, LegOrd: legOrd, Driver: driver, ChesterOn: chesterOn, Next: c.ID == nextID, ShowTZ: showTZ, Addr: addr,
 				Nav:     driver && open && (c.ID == nextID || c.LegID == navLegID),
-				CheckIn: driver && open && started}
+				CheckIn: driver && open && started,
+				Opened:  c.IsStart && c.ArrivedAt == "" && a.tripOpened(a.activeSlug())}
 		},
 		"legColor":   legColor,
 		"trimPrefix": func(s, prefix string) string { return strings.TrimPrefix(s, prefix) },
@@ -1398,6 +1399,9 @@ type stopRow struct {
 	ShowTZ    bool
 	Nav       bool
 	CheckIn   bool
+	// Opened: the start row of a trip opened by a Start post that the car has
+	// not yet left. The row reads the open state, as the driver screen does.
+	Opened bool
 	// Addr is the private addresses by checkpoint ord, set for the signed-in
 	// trip-keeper's render only (navAddresses); nil otherwise.
 	Addr map[int]string

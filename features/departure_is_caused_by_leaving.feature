@@ -36,6 +36,14 @@ Feature: The departure is stamped when the car leaves the start, not when the tr
     When kris looks at the driver screen
     Then the driver screen reads "Packing, not driving yet" and offers "Driving now"
 
+  # todo: todo-roadtrip-stamps-caused-by-the-car-leftovers-sim-car-stamps-at-start-posts-card-lacks-the-finish-ask-ride-start-row-still-says-start-the-drive
+  # PR 120 leftover: the Ride page's start row still offered Start the drive
+  # while the trip was open. It reads the open state as the driver screen does.
+  Scenario: Until the car leaves, the Ride page's start row says packing and offers Driving now
+    Given the trip was opened by a Start post
+    When kris looks at the Ride page
+    Then the Ride page's start row reads "Packing, not driving yet" and offers "Driving now"
+
   Scenario: Driving now stamps the departure for a phone that sends no position
     Given the trip was opened by a Start post
     When kris taps Driving now
