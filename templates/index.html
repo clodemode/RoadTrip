@@ -83,7 +83,8 @@
       <button class="btn btn-outline-dark">Find</button>
     </form>
     {{with .FindErr}}<p class="muted small" role="status">{{.}}</p>{{end}}
-    {{with .Found}}<form method="post" action="/driver/routing" class="dayend-found">
+    {{with .Found}}{{if gt (len .) 1}}<p class="muted small mb-1">Found {{len .}} places. Pick the one you mean.</p>{{end}}
+    {{range .}}<form method="post" action="/driver/routing" class="dayend-found">
       <input type="hidden" name="leg" value="{{$.DayEnd.LegSlug}}">
       <input type="hidden" name="after" value="{{$.DayEnd.After}}">
       <input type="hidden" name="name" value="{{.Label}}">
@@ -92,7 +93,7 @@
       <p class="mb-1">Found <b>{{.Label}}</b>.</p>
       <button class="btn btn-primary btn-sm">Add it to the day's drive</button>
       <span class="muted small">A place to drive through, not a check-in.</span>
-    </form>{{end}}
+    </form>{{end}}{{end}}
     <p class="muted small mb-0">An added stop becomes where Waze and Apple Maps take you next; Google Maps carries it as a stop on the way to {{.Name}}.</p>
   </details>{{end}}
   </div>

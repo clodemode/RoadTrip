@@ -24,7 +24,9 @@ type navWorld struct {
 	p    *postWorld
 	page string
 	tt   *ttStub
-	add  url.Values // the hidden Add form the page offered for a found place
+	add  url.Values   // the hidden Add form the page offered for a found place
+	adds []url.Values // every Add form, when the search found several places
+	rec  *httptest.ResponseRecorder
 }
 
 var (
@@ -34,7 +36,21 @@ var (
 	addFormRe  = regexp.MustCompile(`(?s)<form[^>]*action="/driver/routing"[^>]*>(.*?)</form>`)
 	hiddenRe   = regexp.MustCompile(`<input type="hidden" name="([a-z]+)" value="([^"]*)">`)
 	selectedRe = `<option value="%d"[^>]*selected`
+	// The Remove beside a waypoint: a form posting to that point's own remove.
+	removeFormRe = regexp.MustCompile(`<form[^>]*action="/driver/routing/\d+/remove"`)
 )
+
+// namedWaypointRowRe is the Ride page row of the waypoint named name.
+func namedWaypointRowRe(name string) *regexp.Regexp {
+	return regexp.MustCompile(`(?s)<li class="cp waypoint[^"]*" data-waypoint="` + regexp.QuoteMeta(html.EscapeString(name)) + `".*?</li>`)
+}
+
+func recCode(r *httptest.ResponseRecorder) any {
+	if r == nil {
+		return "nothing"
+	}
+	return fmt.Sprintf("%d %s", r.Code, r.Body.String())
+}
 
 func initRideNavScenarios(sc *godog.ScenarioContext, p *postWorld) {
 	n := &navWorld{p: p}
@@ -216,6 +232,118 @@ func initRideNavScenarios(sc *godog.ScenarioContext, p *postWorld) {
 		return nil
 	})
 	sc.Step(`^the place search knows nothing$`, func() error { n.stubSearch(`{"results":[]}`); return nil })
+	sc.Step(`^the place search knows "([^"]*)" in three counties$`, func(name string) error {
+		var rs []string
+		for i, c := range []string{"First", "Second", "Third"} {
+			rs = append(rs, fmt.Sprintf(`{"poi":{"name":%q},"address":{"freeformAddress":"%s County, ZZ"},"position":{"lat":%v,"lon":%v}}`,
+				name, c, stopLat(1)+0.1*float64(i+1), stopsLng))
+		}
+		n.stubSearch(`{"results":[` + strings.Join(rs, ",") + `]}`)
+		return nil
+	})
+	sc.Step(`^the place search was asked for up to (\d+) places$`, func(want string) error {
+		n.tt.mu.Lock()
+		defer n.tt.mu.Unlock()
+		if len(n.tt.geoReq) == 0 {
+			return fmt.Errorf("the place search was not asked")
+		}
+		if got := n.tt.geoReq[len(n.tt.geoReq)-1].Get("limit"); got != want {
+			return fmt.Errorf("the place search was asked for %q places, want %s", got, want)
+		}
+		return nil
+	})
+	sc.Step(`^the page shows (\d+) found places, each with its own Add form$`, func(want int) error {
+		n.adds = nil
+		seen := map[string]bool{}
+		for _, m := range addFormRe.FindAllStringSubmatch(dayEndRe.FindString(n.page), -1) {
+			v := url.Values{}
+			for _, h := range hiddenRe.FindAllStringSubmatch(m[1], -1) {
+				v.Set(h[1], html.UnescapeString(h[2]))
+			}
+			for _, k := range []string{"leg", "after", "name", "lat", "lng"} {
+				if v.Get(k) == "" {
+					return fmt.Errorf("an Add form lacks %s: %v", k, v)
+				}
+			}
+			seen[v.Get("lat")+","+v.Get("lng")] = true
+			n.adds = append(n.adds, v)
+		}
+		if len(n.adds) != want || len(seen) != want {
+			return fmt.Errorf("the page shows %d Add forms at %d places, want %d", len(n.adds), len(seen), want)
+		}
+		return nil
+	})
+	sc.Step(`^kris confirms found place (\d+)$`, func(i int) error {
+		if i < 1 || i > len(n.adds) {
+			return fmt.Errorf("no found place %d", i)
+		}
+		w := doAs(p.t, p.sim.app, p.sim.cookies["kris"], "POST", "/driver/routing", n.adds[i-1])
+		if w.Code != http.StatusOK && w.Code != http.StatusSeeOther {
+			return fmt.Errorf("confirming answered %d: %s", w.Code, w.Body.String())
+		}
+		return nil
+	})
+	sc.Step(`^the day holds (\d+) routing points?$`, func(want int) error {
+		rps, err := n.routing()
+		if err != nil {
+			return err
+		}
+		if len(rps) != want {
+			return fmt.Errorf("the day holds %d routing points, want %d", len(rps), want)
+		}
+		return nil
+	})
+	sc.Step(`^the waypoint "([^"]*)" offers Remove$`, func(name string) error {
+		li := namedWaypointRowRe(name).FindString(n.page)
+		if li == "" {
+			return fmt.Errorf("the page has no waypoint row for %s", name)
+		}
+		if !removeFormRe.MatchString(li) {
+			return fmt.Errorf("the waypoint row for %s offers no Remove: %s", name, li)
+		}
+		return nil
+	})
+	sc.Step(`^the waypoint "([^"]*)" offers no Remove$`, func(name string) error {
+		li := namedWaypointRowRe(name).FindString(n.page)
+		if li == "" {
+			return fmt.Errorf("the page has no waypoint row for %s", name)
+		}
+		if removeFormRe.MatchString(li) {
+			return fmt.Errorf("the waypoint row for %s offers Remove: %s", name, li)
+		}
+		return nil
+	})
+	sc.Step(`^the page offers no Remove for a waypoint$`, func() error {
+		if removeFormRe.MatchString(n.page) {
+			return fmt.Errorf("the page offers a Remove: %s", removeFormRe.FindString(n.page))
+		}
+		return nil
+	})
+	sc.Step(`^kris removes the waypoint "([^"]*)"$`, func(name string) error {
+		rps, err := n.routing()
+		if err != nil {
+			return err
+		}
+		for _, r := range rps {
+			if r.Name == name {
+				n.rec = doAs(p.t, p.sim.app, p.sim.cookies["kris"], "POST", fmt.Sprintf("/driver/routing/%d/remove", r.ID), url.Values{})
+				return nil
+			}
+		}
+		return fmt.Errorf("the day holds no routing point %q", name)
+	})
+	sc.Step(`^the removal is taken$`, func() error {
+		if n.rec == nil || (n.rec.Code != http.StatusOK && n.rec.Code != http.StatusSeeOther) {
+			return fmt.Errorf("the removal answered %v", recCode(n.rec))
+		}
+		return nil
+	})
+	sc.Step(`^the removal is refused$`, func() error {
+		if n.rec == nil || n.rec.Code != http.StatusConflict {
+			return fmt.Errorf("the removal answered %v, want 409", recCode(n.rec))
+		}
+		return nil
+	})
 	sc.Step(`^kris looks up the stop "([^"]*)"$`, func(q string) error {
 		return n.get("/?stop="+url.QueryEscape(q), true)
 	})

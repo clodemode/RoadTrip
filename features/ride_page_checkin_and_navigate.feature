@@ -115,10 +115,42 @@ Feature: The Ride page checks in at any stop and navigates to any of the day's s
     Then the page says no place was found
     And the day holds no routing point
 
+  # todo: todo-roadtrip-a-routing-point-added-by-mistake-from-add-a-stop-has-no-remove-and-the-place-search-offers-one-result-only
+  Scenario: Add a stop offers the top few places found to pick from
+    Given the drive has started at A
+    And the place search knows "Pine Fork" in three counties
+    When kris looks up the stop "Pine Fork"
+    Then the place search was asked for up to 5 places
+    And the page shows 3 found places, each with its own Add form
+    When kris confirms found place 2
+    Then the day holds the routing point "Pine Fork, Second County, ZZ"
+    And the day holds 1 routing point
+
+  Scenario: A stop added by mistake is removed while it is still ahead
+    Given the drive has started at A
+    And kris has added the stop "Pine Fork" between B and C
+    When kris reads the Ride page
+    Then the waypoint "Pine Fork" offers Remove
+    When kris removes the waypoint "Pine Fork"
+    Then the removal is taken
+    And the day holds no routing point
+
+  Scenario: A stop the car has already passed is not removed
+    Given the drive has started at A
+    And kris has added the stop "Pine Fork" between B and C
+    And C is arrived at
+    When kris reads the Ride page
+    Then the waypoint "Pine Fork" offers no Remove
+    When kris removes the waypoint "Pine Fork"
+    Then the removal is refused
+    And the day holds the routing point "Pine Fork"
+
   Scenario: A visitor who is not signed in gets none of it
     Given the drive has started at A
     And D is a private place
+    And kris has added the stop "Pine Fork" between B and C
     When a visitor reads the Ride page
     Then the page carries no map link
     And the page carries no check-in link
     And the page offers no day's end
+    And the page offers no Remove for a waypoint

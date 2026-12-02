@@ -130,7 +130,10 @@
         <span class="cp-name">{{.Name}}</span>
         <span class="cp-label muted">Waypoint, to drive through</span>
       </span>
-      <span class="cp-time"><span class="muted waypoint-state">{{if .Passed}}Passed{{else}}Ahead{{end}}</span></span>
+      <span class="cp-time"><span class="muted waypoint-state">{{if .Passed}}Passed{{else}}Ahead{{end}}</span>
+      {{if .Removable}}<form method="post" action="/driver/routing/{{.ID}}/remove" class="waypoint-remove d-inline">
+        <button class="btn btn-link btn-sm p-0" aria-label="Remove the waypoint {{.Name}}">Remove</button>
+      </form>{{end}}</span>
     </li>{{end}}
 
 {{define "post_card"}}

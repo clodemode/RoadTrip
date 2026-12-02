@@ -253,6 +253,7 @@ func (a *App) routes() http.Handler {
 	mux.Handle("GET /driver/rides.json", a.requireKeeper(a.ridesJSON))
 	mux.Handle("POST /driver/plan", a.requireRide(a.planSave))
 	mux.Handle("POST /driver/routing", a.requireRide(a.routingAdd))
+	mux.Handle("POST /driver/routing/{id}/remove", a.requireRide(a.routingRemove))
 	// Chester, the en-route helper, and its log. Signed in only, every one:
 	// a question spends money and the log is the trip-keeper's own.
 	mux.Handle("GET /chester", a.requireAuth(a.chesterPage))
@@ -1216,11 +1217,12 @@ func (a *App) ridePage(w http.ResponseWriter, r *http.Request, ask *listenAsk) {
 	// The waypoints: listed between the stops and drawn on the map. Anyone
 	// but the trip-keeper is shown none at or beside a private place.
 	// The trip-keeper's own page also reads the driver screen's private points.
+	keeper := a.isDriver(r) && viewed == a.activeSlug()
 	wayTrail := a.withTrail(rv.Ride.Slug, posts)
-	if a.isDriver(r) && viewed == a.activeSlug() {
+	if keeper {
 		wayTrail = a.withDriverTrail(rv.Ride.Slug, posts)
 	}
-	ways := rideWaypoints(rv.Legs, wayTrail, routingShown(rv.Legs, a.isDriver(r) && viewed == a.activeSlug()))
+	ways := rideWaypoints(rv.Legs, wayTrail, routingShown(rv.Legs, keeper), keeper)
 	data["WaysAfter"] = waypointsAfter(ways)
 	if m, ok := data["Map"].(mapJS); ok {
 		m.Pins = a.mapPins(rv.Ride.Slug, nil)

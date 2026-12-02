@@ -740,3 +740,30 @@ func (a *App) routingAdd(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "id": rp.ID, "after": rp.AfterOrd, "name": rp.Name})
 }
+
+// routingRemove takes back a routing point added on the road by mistake, while
+// it is still ahead (Store.RemoveRoutingPoint). 409 when it is refused.
+func (a *App) routingRemove(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		http.Error(w, "no such routing point", http.StatusBadRequest)
+		return
+	}
+	err = a.store.RemoveRoutingPoint(a.activeSlug(), id)
+	switch {
+	case errors.Is(err, ErrRoutingRefused):
+		writeJSON(w, http.StatusConflict, map[string]any{"status": "refused", "error": err.Error()})
+		return
+	case err != nil:
+		log.Printf("routing point remove: %v", err)
+		http.Error(w, "could not remove the routing point", http.StatusInternalServerError)
+		return
+	}
+	// The count, never the place.
+	log.Printf("routing point: removed one from %s", a.activeSlug())
+	if wantsHTML(r) {
+		http.Redirect(w, r, backTo(r, "/driver"), http.StatusSeeOther)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "id": id})
+}

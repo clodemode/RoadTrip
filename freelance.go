@@ -202,7 +202,7 @@ type freeSvc struct {
 	mu    sync.Mutex
 	state map[string]*freeState
 
-	geo    freeCache[freeState]
+	geo    freeCache[[]freeState]
 	routes freeCache[freeRoute]
 	// Places are shared by every user and keyed by area and category, not by
 	// person: raw TomTom candidates, and Chester's annotated result.
@@ -339,15 +339,29 @@ func (s *freeSvc) geocode(ctx context.Context, user, text string) (freeState, er
 // when a stop is added from the Ride page, so "Belleville" on the 401 is the
 // one in Ontario and not the one in Illinois. A zero point is no bias.
 func (s *freeSvc) geocodeNear(ctx context.Context, user, text string, lat, lng float64) (freeState, error) {
-	k := user + "|" + strings.ToLower(text)
-	near := url.Values{"limit": {"1"}, "typeahead": {"false"}}
+	sts, err := s.geocodeNearMany(ctx, user, text, lat, lng, 1)
+	if err != nil {
+		return freeState{}, err
+	}
+	return sts[0], nil
+}
+
+// geocodeNearMany is geocodeNear answering up to limit places, best first, so
+// a place with a common name can be picked from the few the search found. The
+// cache key carries the limit. errNoPlace when the search found none.
+func (s *freeSvc) geocodeNearMany(ctx context.Context, user, text string, lat, lng float64, limit int) ([]freeState, error) {
+	if limit < 1 {
+		limit = 1
+	}
+	k := user + "|" + strings.ToLower(text) + "|n" + strconv.Itoa(limit)
+	near := url.Values{"limit": {strconv.Itoa(limit)}, "typeahead": {"false"}}
 	if lat != 0 || lng != 0 {
 		near.Set("lat", strconv.FormatFloat(lat, 'f', 4, 64))
 		near.Set("lon", strconv.FormatFloat(lng, 'f', 4, 64))
 		k += "|" + near.Get("lat") + "," + near.Get("lon")
 	}
-	if st, ok := s.geo.get(k, s.now()); ok {
-		return st, nil
+	if sts, ok := s.geo.get(k, s.now()); ok {
+		return sts, nil
 	}
 	var body struct {
 		Results []struct {
@@ -360,24 +374,29 @@ func (s *freeSvc) geocodeNear(ctx context.Context, user, text string, lat, lng f
 	}
 	u := s.ttBase + "/search/2/search/" + url.PathEscape(text) + ".json?" + s.q(near)
 	if err := s.call(ctx, http.MethodGet, u, nil, &body); err != nil {
-		return freeState{}, err
+		return nil, err
 	}
 	if len(body.Results) == 0 {
-		return freeState{}, errNoPlace
+		return nil, errNoPlace
 	}
-	r := body.Results[0]
-	label := r.POI.Name
-	if label != "" && r.Address.Freeform != "" {
-		label += ", " + r.Address.Freeform
-	} else if label == "" {
-		label = r.Address.Freeform
+	var sts []freeState
+	for _, r := range body.Results {
+		if len(sts) == limit {
+			break
+		}
+		label := r.POI.Name
+		if label != "" && r.Address.Freeform != "" {
+			label += ", " + r.Address.Freeform
+		} else if label == "" {
+			label = r.Address.Freeform
+		}
+		if label == "" {
+			label = text
+		}
+		sts = append(sts, freeState{Query: text, Label: cleanLine(label, 160), Lat: r.Position.Lat, Lng: r.Position.Lon, Have: true})
 	}
-	if label == "" {
-		label = text
-	}
-	st := freeState{Query: text, Label: cleanLine(label, 160), Lat: r.Position.Lat, Lng: r.Position.Lon, Have: true}
-	s.geo.put(k, st, s.now())
-	return st, nil
+	s.geo.put(k, sts, s.now())
+	return sts, nil
 }
 
 var errNoPlace = errors.New("no place")
