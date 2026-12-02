@@ -85,6 +85,10 @@ func (s *Store) trailNear(rideSlug string, at time.Time) (lat, lng float64, ok b
 	// A Chester ask and a track play are fixes too (trail_points.go).
 	if pts, err := s.TrailPoints(rideSlug); err == nil {
 		for _, p := range pts {
+			// The driver screen's own points are private: they never place a photo.
+			if p.Source == trailSourceHUD {
+				continue
+			}
 			t, tok := parseUTC(p.OccurredAt)
 			if !tok {
 				continue

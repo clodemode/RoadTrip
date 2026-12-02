@@ -1215,7 +1215,12 @@ func (a *App) ridePage(w http.ResponseWriter, r *http.Request, ask *listenAsk) {
 	a.lookingAt(r, data, viewed)
 	// The waypoints: listed between the stops and drawn on the map. Anyone
 	// but the trip-keeper is shown none at or beside a private place.
-	ways := rideWaypoints(rv.Legs, a.withTrail(rv.Ride.Slug, posts), routingShown(rv.Legs, a.isDriver(r) && viewed == a.activeSlug()))
+	// The trip-keeper's own page also reads the driver screen's private points.
+	wayTrail := a.withTrail(rv.Ride.Slug, posts)
+	if a.isDriver(r) && viewed == a.activeSlug() {
+		wayTrail = a.withDriverTrail(rv.Ride.Slug, posts)
+	}
+	ways := rideWaypoints(rv.Legs, wayTrail, routingShown(rv.Legs, a.isDriver(r) && viewed == a.activeSlug()))
 	data["WaysAfter"] = waypointsAfter(ways)
 	if m, ok := data["Map"].(mapJS); ok {
 		m.Pins = a.mapPins(rv.Ride.Slug, nil)
@@ -1232,7 +1237,7 @@ func (a *App) ridePage(w http.ResponseWriter, r *http.Request, ask *listenAsk) {
 	// visitor's page carries no navigator link and no place search.
 	// A finished ride has no day's end to navigate to: the page is a record.
 	if a.isDriver(r) && !rideFinished(rv.Legs) {
-		if de := dayEnd(rv.Legs, dl, len(rv.Legs) > 1, a.navAddresses(r), a.withTrail(rv.Ride.Slug, posts)); de != nil {
+		if de := dayEnd(rv.Legs, dl, len(rv.Legs) > 1, a.navAddresses(r), a.withDriverTrail(rv.Ride.Slug, posts)); de != nil {
 			de.CanAdd = a.freeSvc().key != ""
 			a.lookupStop(r, de)
 			data["DayEnd"] = de

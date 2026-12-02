@@ -414,7 +414,9 @@ func (a *App) driverHome(w http.ResponseWriter, r *http.Request) {
 }
 
 // hudJSON is the live HUD: position-aware, with the hazard chips of the leg.
-// The position is used for this answer and is neither stored nor logged.
+// The position is used for this answer and is never logged. A real, moving
+// phone fix in Trip mode is also kept as a private trail point, throttled
+// (dropHUDTrailPoint), only to drop passed routing points.
 func (a *App) hudJSON(w http.ResponseWriter, r *http.Request) {
 	lat, lng := parseFix(r)
 	// No position from the browser and a simulated drive running for this
@@ -454,6 +456,11 @@ func (a *App) hudJSON(w http.ResponseWriter, r *http.Request) {
 			if _, err := a.store.RecordETA(a.activeSlug(), h.etaCP, a.userOf(r), now, h.etaAt, "plan"); err != nil {
 				log.Printf("eta ledger: %v", err)
 			}
+		}
+		// A real phone fix, moving, on the plan: kept privately (throttled) so
+		// a routing point the car drove past drops out of Navigate.
+		if mode == modeTrip && lat != nil && lng != nil && !simUsed && moving && h.Source == "position" {
+			a.dropHUDTrailPoint(*lat, *lng, now)
 		}
 	}
 	if a.tracks != nil {

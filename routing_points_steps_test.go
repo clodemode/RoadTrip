@@ -40,6 +40,7 @@ var routingFixes = map[string][2]float64{
 func initRoutingPointsScenarios(t *testing.T, sc *godog.ScenarioContext) {
 	w := &routingWorld{t: t}
 	registerWaypointsShownSteps(sc, w, registerWazePassedSteps(sc, w))
+	registerHUDTrailSteps(sc, w)
 	sc.Before(func(ctx context.Context, _ *godog.Scenario) (context.Context, error) {
 		*w = routingWorld{t: t}
 		return ctx, nil
