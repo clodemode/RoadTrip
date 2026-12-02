@@ -188,6 +188,12 @@ volume for a few days (`fly volumes snapshots list <volume-id>`); for a
 copy of your own, fetch `/data/roadtrip.sqlite3`, `/data/users.json`,
 `/data/trips/` and `/data/media/` with `fly ssh sftp`.
 
+**The container runs as root.** The image is `scratch` plus the one binary,
+with no `USER` line. It also carries a one-line root entry in `/etc/passwd`
+and a static busybox shell, so `fly ssh console` and `fly ssh sftp` work; the
+app never uses that shell. Anyone who can `fly ssh` into the machine is root
+on it, so guard the Fly token accordingly.
+
 ### Any other machine
 
 Anything that runs a container works. On the server:
