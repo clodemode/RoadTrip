@@ -202,3 +202,14 @@ Feature: Start the drive, then every photo checks in wherever the car got to
     And a photo taken at 10:42 with its GPS 8.8 km short of B
     When kris posts that photo
     Then B is arrived at 10:42 in B's zone
+
+  # todo: todo-roadtrip-kate-start-the-drive-always-starts-the-simulated-car-so-a-real-gps-trip-mode-drive-on-the-kate-needs-a-way-to-opt-out
+  # The page side of Real GPS: a Start form opened while a car runs is marked
+  # data-sim, and choosing Real GPS on it must still ask the phone.
+  Scenario: On a KATE a Start form opened while the simulated car runs asks the phone once Real GPS is chosen
+    Given simulation is allowed
+    And kris's simulated car is at B
+    When kris opens the post form
+    Then the form offers "Real GPS"
+    And the form says a simulated car is running
+    And the post form script asks the phone once Real GPS is chosen

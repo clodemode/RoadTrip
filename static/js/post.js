@@ -260,8 +260,15 @@
     return code === 1 ? 'denied' : 'no fix';
   }
 
+  // simApplies is whether a simulated car stands in for the phone: one is
+  // running (data-sim="1") and the Start form has not chosen Real GPS
+  // (start_source "gps"), which stops the car on the server and asks the phone.
+  function simApplies(dataSim, startSource) {
+    return dataSim === '1' && startSource !== 'gps';
+  }
+
   if (typeof document === 'undefined') {                                  // node, for the parser check
-    if (typeof module !== 'undefined' && module.exports) module.exports = { paintThenSend: paintThenSend, exifGPS: exifGPS, exifTaken: exifTaken, photoAgeWords: photoAgeWords, askLocation: askLocation, ladderChoice: ladderChoice, uploadingLabel: uploadingLabel, carriesPhoto: carriesPhoto, noteBlocked: noteBlocked, autoSubmit: autoSubmit, changedInMore: changedInMore, sendDecision: sendDecision, FIX_WAIT_MS: FIX_WAIT_MS, locationReason: locationReason };
+    if (typeof module !== 'undefined' && module.exports) module.exports = { simApplies: simApplies, paintThenSend: paintThenSend, exifGPS: exifGPS, exifTaken: exifTaken, photoAgeWords: photoAgeWords, askLocation: askLocation, ladderChoice: ladderChoice, uploadingLabel: uploadingLabel, carriesPhoto: carriesPhoto, noteBlocked: noteBlocked, autoSubmit: autoSubmit, changedInMore: changedInMore, sendDecision: sendDecision, FIX_WAIT_MS: FIX_WAIT_MS, locationReason: locationReason };
     return;
   }
 
@@ -284,7 +291,12 @@
   // phone: the server pins the post from its own copy of the car, so the page
   // never asks the browser and never holds a coordinate to post back.
   var formEl = $('post-form'), brName = $('p-brow-name');
-  var simOn = !!formEl && formEl.getAttribute('data-sim') === '1';
+  var dataSim = formEl ? formEl.getAttribute('data-sim') : null;
+  function startSource() {
+    var r = document.querySelector('input[name="start_source"]:checked');
+    return r ? r.value : '';
+  }
+  var simOn = simApplies(dataSim, startSource());
 
   function snap(v) { return Math.round(Math.round(v / CELL) * CELL * 1000) / 1000; }
 
@@ -605,10 +617,27 @@
     });
   }
 
-  if (simOn) {
+  var phoneName = brName ? brName.textContent : '';
+  function showSim() {
     if (brName) brName.textContent = 'Simulated position';
     if (geoSt) geoSt.textContent = '\u2014 the pretend car, not the phone';
     refresh(false);
+  }
+  // Real GPS at Start, with a car running: the server stops the car, so the
+  // page asks the phone as it would with none running.
+  Array.prototype.forEach.call(document.querySelectorAll('input[name="start_source"]'), function (r) {
+    r.addEventListener('change', function () {
+      var was = simOn;
+      simOn = simApplies(dataSim, startSource());
+      if (simOn === was) return;
+      if (simOn) { showSim(); return; }
+      if (brName) brName.textContent = phoneName;
+      askFix(false);
+      refresh(false);
+    });
+  });
+  if (simOn) {
+    showSim();
     return;
   }
   if (geoSt && secure === false) geoSt.textContent = 'location: off — ' + locationReason(false, 1);
