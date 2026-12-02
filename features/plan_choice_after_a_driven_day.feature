@@ -68,3 +68,24 @@ Feature: A plan choice that leaves every driven day exactly as it is can be save
     Given day 1 has been driven to its last stop and holds 2 pinned posts
     When Chester is asked about the second night with the model stubbed
     Then Chester's route choices call "far" open and "bent" and "moved" LOCKED
+
+  # todo: todo-roadtrip-plan-page-still-offers-route-choices-for-days-already-driven-show-them-as-settled-and-offer-only-what-is-still-open
+  Scenario: The Plan page offers only the choices a driven day leaves open, and says why the others are not
+    Given day 1 has been driven to its last stop and holds 2 pinned posts
+    When the Plan page is read
+    Then the Plan page offers the second night "near" to pick
+    And the Plan page offers the second night "far" to pick
+    And the Plan page shows the second night "bent" as not available, saying "so its road does not change"
+    And the Plan page shows the second night "moved" as not available, saying "so its road does not change"
+    And the Plan page shows the second night "detour" as not available
+
+  Scenario: An option whose every other choice would change a driven day reads as settled, with nothing to pick
+    Given every day has been driven to its last stop and holds a post
+    When the Plan page is read
+    Then the Plan page shows the second night settled on "Cedar Camp then Dogwood"
+    And the Plan page offers no second night to pick
+
+  Scenario: Before anything is driven every choice is open
+    When the Plan page is read
+    Then the Plan page offers the second night "bent" to pick
+    And the Plan page offers the second night "detour" to pick

@@ -14,21 +14,30 @@
 
 <form id="plan-form" class="plan-form" method="get" action="/plan">
   {{range $o := .Opts}}
+  {{if $o.Settled}}
+  <fieldset class="plan-opt plan-settled" id="opt-{{$o.ID}}"{{if not $o.InForce}} hidden{{end}}>
+    <legend>{{$o.Title}}</legend>
+    {{with $o.Picked}}<input type="hidden" name="opt-{{$o.ID}}" value="{{.ID}}">
+    <p class="plan-settled-line mb-0">Settled: <b>{{.Label}}</b>, driven. <span class="muted small">Every other choice would change a day already driven.</span></p>{{end}}
+  </fieldset>
+  {{else}}
   <fieldset class="plan-opt" id="opt-{{$o.ID}}"{{if not $o.InForce}} hidden{{end}}>
     <legend>{{$o.Title}}</legend>
     <div class="plan-choices">
       {{range $o.Choices}}
-      <label class="plan-choice">
-        <input class="form-check-input" type="radio" name="opt-{{$o.ID}}" value="{{.ID}}"{{if .Checked}} checked{{end}}>
+      <label class="plan-choice{{if .Locked}} plan-choice-locked{{end}}">
+        <input class="form-check-input" type="radio" name="opt-{{$o.ID}}" value="{{.ID}}"{{if .Checked}} checked{{end}}{{if .Locked}} disabled{{end}}>
         <span class="plan-choice-text">
           <b>{{.Label}}</b>
           {{if .Detail}}<span class="muted">{{.Detail}}</span>{{end}}
           {{if .Note}}<span class="muted">{{.Note}}</span>{{end}}
+          {{with .Locked}}<span class="plan-locked muted small">Not available: {{.}}.</span>{{end}}
         </span>
       </label>
       {{end}}
     </div>
   </fieldset>
+  {{end}}
   {{end}}
   {{if .HasFile}}
   <label class="plan-start form-label d-block">Departure day
