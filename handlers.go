@@ -102,7 +102,8 @@ func (a *App) funcs() template.FuncMap {
 			open := !c.IsStart && c.ArrivedAt == "" && c.SkippedAt == ""
 			return stopRow{Checkpoint: c, LegOrd: legOrd, Driver: driver, ChesterOn: chesterOn, Next: c.ID == nextID, ShowTZ: showTZ, Addr: addr,
 				Nav:     driver && open && (c.ID == nextID || c.LegID == navLegID),
-				CheckIn: driver && open && started}
+				CheckIn: driver && open && started,
+				Opened:  c.IsStart && c.ArrivedAt == "" && a.tripOpened(a.activeSlug())}
 		},
 		"legColor":   legColor,
 		"trimPrefix": func(s, prefix string) string { return strings.TrimPrefix(s, prefix) },
@@ -259,10 +260,10 @@ func (a *App) routes() http.Handler {
 	mux.Handle("GET /chester", a.requireAuth(a.chesterPage))
 	mux.Handle("POST /chester/ask", a.requireRide(a.chesterAsk))
 	// Drop Pin: anyone signed in, driver or rider (drop_pin.go).
-	mux.Handle("POST /driver/pin", a.requireAuth(a.dropPin))
+	mux.Handle("POST /driver/pin", a.requireRide(a.dropPin))
 	mux.Handle("POST /driver/maps", a.requireAuth(a.setMapsApp))
 	mux.Handle("GET /chester/preferences", a.requireAuth(a.chesterPreferencesJSON))
-	mux.Handle("POST /chester/preferences", a.requireAuth(a.chesterPreferences))
+	mux.Handle("POST /chester/preferences", a.requireRide(a.chesterPreferences))
 	mux.Handle("GET /driver/chester/memory", a.requireAuth(a.chesterMemoryPage))
 	mux.Handle("POST /driver/chester/memory/clear", a.requireAuth(a.chesterMemoryClear))
 	mux.Handle("GET /driver/chester/log", a.requireAuth(a.chesterLog))
@@ -371,12 +372,46 @@ func noIndex(h http.Handler) http.Handler {
 	})
 }
 
+// statusRecorder remembers the status an answer was given, for the request log.
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (s *statusRecorder) WriteHeader(code int) {
+	if s.status == 0 {
+		s.status = code
+	}
+	s.ResponseWriter.WriteHeader(code)
+}
+func (s *statusRecorder) Write(b []byte) (int, error) {
+	if s.status == 0 {
+		s.status = http.StatusOK
+	}
+	return s.ResponseWriter.Write(b)
+}
+func (s *statusRecorder) Flush() {
+	if fl, ok := s.ResponseWriter.(http.Flusher); ok {
+		fl.Flush()
+	}
+}
+func (s *statusRecorder) Unwrap() http.ResponseWriter { return s.ResponseWriter }
+
+// logRequests prints one line per request once it is answered: method, path,
+// status and milliseconds. The path only, never the query.
 func logRequests(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/healthz" {
-			log.Printf("%s %s", r.Method, r.URL.Path)
+		if r.URL.Path == "/healthz" {
+			h.ServeHTTP(w, r)
+			return
 		}
-		h.ServeHTTP(w, r)
+		began := time.Now()
+		sr := &statusRecorder{ResponseWriter: w}
+		h.ServeHTTP(sr, r)
+		if sr.status == 0 {
+			sr.status = http.StatusOK
+		}
+		log.Printf("%s %s %d %dms", r.Method, r.URL.Path, sr.status, time.Since(began).Milliseconds())
 	})
 }
 
@@ -448,6 +483,24 @@ func (a *App) requireAdmin(next http.HandlerFunc) http.Handler {
 	})
 }
 
+// maxWriteBytes caps the body of a signed-in write that carries no photo and
+// no trip document: every such form is a few kilobytes. A handler may cap
+// tighter; nothing reads more than this.
+const maxWriteBytes = 1 << 20
+
+// writeBodyCap is the most a signed-in write to r's path may send: a post's
+// photo, a pushed trip, or an ordinary form.
+func writeBodyCap(r *http.Request) int64 {
+	p := r.URL.Path
+	switch {
+	case p == "/driver/post", strings.HasPrefix(p, "/driver/post/") && strings.HasSuffix(p, "/edit"):
+		return maxUploadBytes + (1 << 20)
+	case p == "/driver/trip":
+		return maxTripBytes + (1 << 20)
+	}
+	return maxWriteBytes
+}
+
 func (a *App) requireAuth(next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !a.auth.IsAuthed(r) {
@@ -468,6 +521,14 @@ func (a *App) requireAuth(next http.HandlerFunc) http.Handler {
 			log.Printf("refused: a signed-in %s %s came from another origin", r.Method, r.URL.Path)
 			http.Error(w, "this request came from another site", http.StatusForbidden)
 			return
+		}
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			limit := writeBodyCap(r)
+			if r.ContentLength > limit {
+				http.Error(w, "that is too large for this form", http.StatusRequestEntityTooLarge)
+				return
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -1338,6 +1399,9 @@ type stopRow struct {
 	ShowTZ    bool
 	Nav       bool
 	CheckIn   bool
+	// Opened: the start row of a trip opened by a Start post that the car has
+	// not yet left. The row reads the open state, as the driver screen does.
+	Opened bool
 	// Addr is the private addresses by checkpoint ord, set for the signed-in
 	// trip-keeper's render only (navAddresses); nil otherwise.
 	Addr map[int]string
@@ -1515,7 +1579,7 @@ func (a *App) routeGeoJSON(w http.ResponseWriter, r *http.Request) {
 			Geometry: map[string]any{"type": "LineString", "coordinates": l.Line},
 			Props: map[string]any{"kind": "leg", "leg": l.Ord, "slug": l.Slug, "name": l.Name,
 				"date": l.Date, "est_miles": l.EstMiles, "est_drive_hours": l.EstHours,
-				"route_hint": l.RouteHint}})
+				"route_hint": l.RouteHint, "caveat": l.Caveat}})
 	}
 	// The actual track, one LineString per leg that has one. It is a separate
 	// feature rather than a replacement for the planned leg: both are true, and
@@ -1645,7 +1709,7 @@ func (a *App) loginSubmit(w http.ResponseWriter, r *http.Request) {
 	}
 	username := strings.ToLower(strings.TrimSpace(r.PostFormValue("username")))
 	addr := clientAddr(r)
-	if no, wait := a.auth.brake.refused(addr, username); no {
+	if no, wait := a.auth.brake.refused(addr, username, a.auth.knownDevice(r, username)); no {
 		// Refused before the password is looked at, right or wrong.
 		a.melt.Event("login_refused", map[string]any{"reason": "too_many"})
 		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
@@ -1670,6 +1734,7 @@ func (a *App) loginSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.auth.Issue(w, a.secure, username)
+	a.auth.markKnownDevice(w, a.secure, username)
 	http.Redirect(w, r, safeNext(dropEmbed(safeNext(r.PostFormValue("next")))), http.StatusFound)
 }
 
@@ -2516,7 +2581,15 @@ func (a *App) postCreate(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	fail := func(msg string) {
+	began := time.Now()
+	// fail refuses the post. The record carries a fixed reason code, never the
+	// message: a message may quote what was typed or the photo's error.
+	fail := func(reason, msg string) {
+		ev := "post_refused"
+		if reason == "after_save" { // the post is kept; a step after it failed
+			ev = "post_step_failed"
+		}
+		a.melt.Event(ev, map[string]any{"reason": reason, "ms": time.Since(began).Milliseconds()})
 		http.Redirect(w, r, "/driver/post?error="+url.QueryEscape(msg), http.StatusSeeOther)
 	}
 	// Slack above the photo cap for the text fields and multipart framing.
@@ -2528,10 +2601,10 @@ func (a *App) postCreate(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseMultipartForm(1 << 20); err != nil {
 		var mbe *http.MaxBytesError
 		if errors.As(err, &mbe) {
-			fail(fmt.Sprintf("That upload is over the %d MB limit.", maxUploadBytes>>20))
+			fail("too_large", fmt.Sprintf("That upload is over the %d MB limit.", maxUploadBytes>>20))
 			return
 		}
-		fail("Could not read the form: " + err.Error())
+		fail("bad_form", "Could not read the form: "+err.Error())
 		return
 	}
 	defer func() {
@@ -2566,7 +2639,7 @@ func (a *App) postCreate(w http.ResponseWriter, r *http.Request) {
 		leg = defaultLeg(rv.Legs, dayOf(rv.Ride, rv.Legs, time.Now()))
 	}
 	if leg == nil {
-		fail("Pick a leg.")
+		fail("no_leg", "Pick a leg.")
 		return
 	}
 
@@ -2596,6 +2669,7 @@ func (a *App) postCreate(w http.ResponseWriter, r *http.Request) {
 			f.Close()
 		}
 		if !hasPhoto {
+			a.melt.Event("post_refused", map[string]any{"reason": "start_no_photo", "ms": time.Since(began).Milliseconds()})
 			a.renderPostForm(w, r, http.StatusBadRequest, "Starting the drive needs a photo")
 			return
 		}
@@ -2657,7 +2731,7 @@ func (a *App) postCreate(w http.ResponseWriter, r *http.Request) {
 		defer f.Close()
 		photo, err = a.savePhoto(f, loc)
 		if err != nil {
-			fail(err.Error())
+			fail("photo", err.Error())
 			return
 		}
 		post.PhotoID = photo.ID
@@ -2665,12 +2739,12 @@ func (a *App) postCreate(w http.ResponseWriter, r *http.Request) {
 			post.Kind = "photo"
 		}
 	} else if !errors.Is(err, http.ErrMissingFile) {
-		fail("Could not read the photo: " + err.Error())
+		fail("photo_read", "Could not read the photo: "+err.Error())
 		return
 	}
 
 	if post.Title == "" && post.Body == "" && photo == nil {
-		fail("Say something, or attach a photo.")
+		fail("empty", "Say something, or attach a photo.")
 		return
 	}
 
@@ -2759,7 +2833,7 @@ func (a *App) postCreate(w http.ResponseWriter, r *http.Request) {
 	case strings.TrimSpace(r.PostFormValue("when")) != "":
 		t, err := time.ParseInLocation("2006-01-02T15:04", strings.TrimSpace(r.PostFormValue("when")), loc)
 		if err != nil {
-			fail("Could not read the time; use the picker.")
+			fail("bad_time", "Could not read the time; use the picker.")
 			return
 		}
 		post.OccurredAt = utcString(t)
@@ -2774,7 +2848,7 @@ func (a *App) postCreate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := a.store.CreatePost(post); err != nil {
-		fail("Could not save: " + err.Error())
+		fail("save", "Could not save: "+err.Error())
 		return
 	}
 	stepKept = true
@@ -2789,7 +2863,8 @@ func (a *App) postCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	log.Printf("post %d: pin %s", post.ID, pinNote)
 	a.melt.Event("post_created", map[string]any{"pin_source": post.PinSource, "has_photo": photo != nil,
-		"exif_gps": photo != nil && photo.Lat != nil, "fuzzed": pinFuzzed, "old_photo": old, "from_trail": pinFromTrail})
+		"exif_gps": photo != nil && photo.Lat != nil, "fuzzed": pinFuzzed, "old_photo": old, "from_trail": pinFromTrail,
+		"bytes": r.ContentLength, "ms": time.Since(began).Milliseconds()})
 	if starting {
 		// Kris, 2026-11-18: opening the trip is not the departure. A Start post
 		// opens the trip and stamps nothing: the departure is written by the
@@ -2798,13 +2873,13 @@ func (a *App) postCreate(w http.ResponseWriter, r *http.Request) {
 		// the moment it is started, so its start is its departure.
 		at, _ := arrivalAt(photo, loc, start.TZ, "photo")
 		if err := a.openTrip(rv.Ride.Slug, time.Now()); err != nil {
-			fail("The post is saved, but the trip could not be opened: " + err.Error())
+			fail("after_save", "The post is saved, but the trip could not be opened: "+err.Error())
 			return
 		}
 		var msg string
 		if startSim {
 			if err := a.arriveCheckpoint(start, at, nil); err != nil {
-				fail("The post is saved, but the drive could not be started: " + err.Error())
+				fail("after_save", "The post is saved, but the drive could not be started: "+err.Error())
 				return
 			}
 			a.startSteppingSim(a.userOf(r), start)
@@ -2846,7 +2921,7 @@ func (a *App) postCreate(w http.ResponseWriter, r *http.Request) {
 		msg, err := a.checkInFromPhoto(r, rv.Legs, post, photo, loc)
 		noticeURL := "/driver/post?post=" + strconv.FormatInt(post.ID, 10) + "&notice="
 		if err != nil {
-			fail("The post is saved, but the check-in failed: " + err.Error())
+			fail("after_save", "The post is saved, but the check-in failed: "+err.Error())
 			return
 		}
 		if msg != "" {
@@ -3403,7 +3478,9 @@ func (a *App) lodgingSave(w http.ResponseWriter, r *http.Request) {
 			e := privateCheckpoint{
 				Address: strings.TrimSpace(r.PostFormValue("address-" + key)),
 				Notes:   strings.TrimSpace(r.PostFormValue("notes-" + key)),
-				For:     shown[key].For,
+				// Filed for the stop it was typed against, so a route choice
+				// that puts another stop under this number does not show it.
+				For: c.Name,
 			}
 			if e.Address == "" && e.Notes == "" {
 				continue // an empty entry is an absent entry
@@ -3797,10 +3874,15 @@ func (a *App) photoView(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	post, rv, ok := a.photoIn(a.shownSlug(r), id)
+	// Counts only: whether the viewer was signed in and what they got.
+	view := map[string]any{"signed_in": a.auth.IsAuthed(r), "status": http.StatusOK}
 	if !ok {
+		view["status"] = http.StatusNotFound
+		a.melt.Event("photo_view", view)
 		http.NotFound(w, r)
 		return
 	}
+	a.melt.Event("photo_view", view)
 	// Previous is the older photo and Next the newer one, over the whole ride
 	// in the order the photos page lists them. Zero means there is none.
 	var prev, next int64

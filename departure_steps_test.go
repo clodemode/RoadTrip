@@ -66,6 +66,33 @@ func initDepartureScenarios(sc *godog.ScenarioContext, p *postWorld, s *scWorld)
 		}
 		return nil
 	})
+	sc.Step(`^kris looks at the Ride page$`, func() error {
+		w := doAs(p.t, p.sim.app, p.sim.cookies["kris"], "GET", "/", nil)
+		screen = w.Body.String()
+		if w.Code != http.StatusOK {
+			return fmt.Errorf("the Ride page answered %d", w.Code)
+		}
+		return nil
+	})
+	sc.Step(`^the Ride page's start row reads "Packing, not driving yet" and offers "Driving now"$`, func() error {
+		i := strings.Index(screen, `<li class="cp start`)
+		if i < 0 {
+			return fmt.Errorf("the Ride page has no start row")
+		}
+		row := screen[i:]
+		if j := strings.Index(row, "</li>"); j >= 0 {
+			row = row[:j]
+		}
+		for _, want := range []string{"Packing, not driving yet", "Driving now", `action="/driver/ride/depart"`} {
+			if !strings.Contains(row, want) {
+				return fmt.Errorf("the start row does not say %q: %s", want, row)
+			}
+		}
+		if strings.Contains(row, ">Start the drive<") {
+			return fmt.Errorf("the start row still offers to start the drive")
+		}
+		return nil
+	})
 	sc.Step(`^kris taps Driving now$`, func() error {
 		w := doAs(p.t, p.sim.app, p.sim.cookies["kris"], "POST", "/driver/ride/depart", url.Values{})
 		if w.Code != http.StatusSeeOther {

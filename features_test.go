@@ -80,6 +80,8 @@ func TestFeatures(t *testing.T) {
 				initChesterSourcesScenarios(t, sc)
 				initAimlessHoursScenarios(t, sc)
 				initMilesLeftScenarios(sc)
+				initLegCaveatScenarios(t, sc)
+				initRecordedScenarios(t, sc)
 			}()
 		},
 		Options: &godog.Options{

@@ -27,6 +27,19 @@
     return open;
   }
 
+  // fixFor answers the position suffix for a play: '' when the switch is off
+  // or the phone has no geolocation (and then the phone is not asked at all).
+  function fixFor(on, geo, cb) {
+    if (!on || !geo) { cb(''); return; }
+    var done = false, timer = setTimeout(function () { end(''); }, 3500);
+    function end(s) { if (!done) { done = true; clearTimeout(timer); cb(s); } }
+    try {
+      geo.getCurrentPosition(function (p) {
+        end('&lat=' + encodeURIComponent(p.coords.latitude.toFixed(4)) + '&lng=' + encodeURIComponent(p.coords.longitude.toFixed(4)));
+      }, function () { end(''); }, { enableHighAccuracy: false, timeout: 3000, maximumAge: 60000 });
+    } catch (e) { end(''); }
+  }
+
   function nextPlayable(tracks, idx) {
     for (var i = idx + 1; i < (tracks || []).length; i++) if (tracks[i] && tracks[i].src) return i;
     return -1;
@@ -212,7 +225,7 @@
     var name = reply && reply.saved ? ': ' + reply.saved : '';
     return (kind === 'bookmark' ? 'Marked this point' : 'Favourited') + name + '. See Plan.';
   }
-  var api = { markStatus: markStatus, createWatch: createWatch, reportBody: reportBody, toggleCard: toggleCard, nextPlayable: nextPlayable, metadataFor: metadataFor, stateBody: stateBody, startedBody: startedBody, unlockThenLoad: unlockThenLoad, stripEmbed: stripEmbed, createNest: createNest, SILENT: SILENT };
+  var api = { fixFor: fixFor, markStatus: markStatus, createWatch: createWatch, reportBody: reportBody, toggleCard: toggleCard, nextPlayable: nextPlayable, metadataFor: metadataFor, stateBody: stateBody, startedBody: startedBody, unlockThenLoad: unlockThenLoad, stripEmbed: stripEmbed, createNest: createNest, SILENT: SILENT };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 
   var root = typeof document !== 'undefined' && document.getElementById('rt-player');
@@ -222,6 +235,17 @@
   var album = null, tracks = [], cur = 0, lastPos = 0, fails = 0, refetched = false, opening = false, waitTimer = null, startAt = 0;
   // asking: Drive Tracks has unlocked the element with the silent clip and is waiting for Chester's album.
   var asking = false;
+  // posOn is the player's own position switch (Kris, 2026-12-02: "Chester is
+  // independent in each app"). On at every load, like Chester's; off, a track
+  // play asks the phone for nothing and sends no position.
+  var posOn = true, posBtn = $('rt-pos');
+  if (posBtn) {
+    posBtn.addEventListener('click', function () {
+      posOn = !posOn;
+      posBtn.textContent = posOn ? posBtn.getAttribute('data-off-label') : posBtn.getAttribute('data-on-label');
+      posBtn.setAttribute('aria-pressed', posOn ? 'true' : 'false');
+    });
+  }
 
   // Timer lengths, in ms; the node harness shortens them (RTPlayer.configTimes).
   var T = { stall: 8000, retry: 20000, giveUp: 15000, album: 25000 };
@@ -304,18 +328,12 @@
     if (!(startMark && startMark.id === id && startMark.idx === i && t - startMark.at < 30000)) startMark = { id: id, idx: i, key: t, at: t, sent: false };
     if (!startMark.sent) pend = startMark;
   }
-  // A track start also says where the car is, when the phone will tell: one
-  // fix, asked for after the sound has begun, never waited on for more than
-  // three seconds. The server publishes it (trail_points.go) before it keeps it.
+  // A track start also says where the car is, when the phone will tell and the
+  // player's own position switch is on (posOn below): one fix, asked for after
+  // the sound has begun, never waited on for more than three seconds. The
+  // server publishes it (trail_points.go) before it keeps it.
   function startFix(cb) {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) { cb(''); return; }
-    var done = false, timer = setTimeout(function () { end(''); }, 3500);
-    function end(s) { if (!done) { done = true; clearTimeout(timer); cb(s); } }
-    try {
-      navigator.geolocation.getCurrentPosition(function (p) {
-        end('&lat=' + encodeURIComponent(p.coords.latitude.toFixed(4)) + '&lng=' + encodeURIComponent(p.coords.longitude.toFixed(4)));
-      }, function () { end(''); }, { enableHighAccuracy: false, timeout: 3000, maximumAge: 60000 });
-    } catch (e) { end(''); }
+    fixFor(posOn, typeof navigator !== 'undefined' && navigator.geolocation, cb);
   }
   function sendStarted(m) {
     m.sent = true;

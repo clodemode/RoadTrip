@@ -49,6 +49,20 @@ func initPrivateNavScenarios(sc *godog.ScenarioContext, p *postWorld) {
 	})
 	sc.Step(`^kris saves the Lodging screen as it stands$`, w.saveLodging)
 	sc.Step(`^the overlay still holds the address filed for "([^"]*)"$`, w.overlayHolds)
+	sc.Step(`^kris types the address "([^"]*)" for ([ABCD]) on the Lodging screen and saves it$`, func(addr, s string) error {
+		w.addr = addr
+		ord := strconv.Itoa(w.n.p.cps[strings.Index("ABCD", s)].Ord)
+		form := url.Values{"address-" + ord: {addr}}
+		rec := doAs(w.n.p.t, w.n.p.sim.app, w.n.p.sim.cookies["kris"], "POST", "/driver/lodging", form)
+		if rec.Code != 303 {
+			return fmt.Errorf("the Lodging save answered %d", rec.Code)
+		}
+		return nil
+	})
+	sc.Step(`^the stop "([^"]*)" takes the number of ([ABCD])$`, func(name, s string) error {
+		_, err := w.n.p.sim.app.store.db.Exec(`UPDATE checkpoints SET name=? WHERE id=?`, name, w.n.p.cps[strings.Index("ABCD", s)].ID)
+		return err
+	})
 	// Kris, 2026-11-18: a stop with no address and no navigate-by-point mark is
 	// navigated by nothing. The world's trip marks every stop by point, so
 	// these scenarios start from unmarked stops and say which are marked.

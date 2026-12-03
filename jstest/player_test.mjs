@@ -107,3 +107,20 @@ test('startedBody is the resume body plus title, year and the start number, and 
   assert.equal(b, 'album_id=42&album=Rec&artist=B&track_idx=2&position_s=0.4&title=One&year=1969&started=1760000000123');
   assert.equal(b.includes('example.test'), false);
 });
+
+// todo: todo-roadtrip-a-track-play-sends-a-position-whenever-the-phone-gives-one-because-chesters-position-toggle-is-not-stored
+// Kris, 2026-12-02: "Chester is independent in each app". The player has its
+// own position switch; while it is off a track play asks the phone for nothing
+// and sends no position.
+test('a play with the player position switch off asks the phone for nothing', async () => {
+  const { createRequire } = await import('node:module');
+  const { fixFor } = createRequire(import.meta.url)('../static/js/player.js');
+  let asked = 0;
+  const geo = { getCurrentPosition(ok) { asked++; ok({ coords: { latitude: 44.23456, longitude: -76.48123 } }); } };
+  const off = await new Promise((res) => fixFor(false, geo, res));
+  assert.equal(off, '');
+  assert.equal(asked, 0, 'the phone is not asked while the switch is off');
+  const on = await new Promise((res) => fixFor(true, geo, res));
+  assert.equal(on, '&lat=44.2346&lng=-76.4812');
+  assert.equal(asked, 1);
+});

@@ -120,6 +120,9 @@ type Leg struct {
 	// Travel is how the leg is travelled: "" (a drive), "flight", "transfer"
 	// or "boat" (travel.go). A flight's line is a great-circle arc.
 	Travel string `json:"travel,omitempty"`
+	// Caveat is the trip document's warning for the leg (an entry rule, a
+	// pass that may close), shown under the route hint. Seed-owned.
+	Caveat string `json:"caveat,omitempty"`
 	// TZ is the zone the leg STARTS in — its first checkpoint's zone. Set at
 	// load. It decides what "today" means for this leg's day-of-trip badge.
 	TZ string `json:"tz"`
@@ -554,7 +557,7 @@ func (s *Store) Close() error { return s.db.Close() }
 // this is deploy-coupled boot work (see fly.toml on suspend).
 func (s *Store) migrate() error {
 	// How a leg is travelled (travel.go); every leg before this is a drive.
-	if err := s.addColumns("legs", []string{"travel TEXT NOT NULL DEFAULT ''"}); err != nil {
+	if err := s.addColumns("legs", []string{"travel TEXT NOT NULL DEFAULT ''", "caveat TEXT NOT NULL DEFAULT ''"}); err != nil {
 		return err
 	}
 	if err := s.addColumns("posts", []string{
@@ -1055,13 +1058,13 @@ func (s *Store) Ride(slug string) (*Ride, error) {
 	return &r, nil
 }
 
-const legCols = `id,ride_slug,ord,slug,name,date,est_miles,est_hours,route_hint,line_geojson,travel`
+const legCols = `id,ride_slug,ord,slug,name,date,est_miles,est_hours,route_hint,line_geojson,travel,caveat`
 
 func scanLeg(sc interface{ Scan(...any) error }) (Leg, error) {
 	var l Leg
 	var line string
 	err := sc.Scan(&l.ID, &l.RideSlug, &l.Ord, &l.Slug, &l.Name, &l.Date,
-		&l.EstMiles, &l.EstHours, &l.RouteHint, &line, &l.Travel)
+		&l.EstMiles, &l.EstHours, &l.RouteHint, &line, &l.Travel, &l.Caveat)
 	if err != nil {
 		return l, err
 	}
@@ -1625,6 +1628,7 @@ type seedLeg struct {
 	EstMiles, EstHours float64
 	RouteHint, Line    string
 	Travel             string
+	Caveat             string
 	// When is the set of choices this road belongs to, nil for every plan.
 	When map[string]string
 	// DateFixed: the feature carried its own date. Otherwise Date was derived
@@ -2009,7 +2013,7 @@ func parseSeedBytes(raw []byte, defaultSlug string, sel *Selection) (*seedData, 
 		line, _ := json.Marshal(map[string]any{"type": "LineString", "coordinates": coords})
 		sd.Legs = append(sd.Legs, seedLeg{Ord: ord, Day: day, Slug: slug, Name: pstr(p, "name"), Date: date,
 			EstMiles: miles, EstHours: hours, Travel: travel,
-			RouteHint: pstr(p, "route_hint"), Line: string(line), When: when, DateFixed: fixed})
+			RouteHint: pstr(p, "route_hint"), Caveat: pstr(p, "caveat"), Line: string(line), When: when, DateFixed: fixed})
 		legOrds[ord] = true
 	}
 	if len(sd.Legs) == 0 {
@@ -2166,9 +2170,9 @@ func (s *Store) seedPlan(sd *seedData, after func(*sql.Tx) error) error {
 	}
 	legIDs := map[int]int64{}
 	for _, l := range sd.Legs {
-		res, err := tx.Exec(`INSERT INTO legs (ride_slug,ord,slug,name,date,est_miles,est_hours,route_hint,line_geojson,travel)
-		  VALUES (?,?,?,?,?,?,?,?,?,?)`,
-			r.Slug, l.Ord, l.Slug, l.Name, l.Date, l.EstMiles, l.EstHours, l.RouteHint, l.Line, l.Travel)
+		res, err := tx.Exec(`INSERT INTO legs (ride_slug,ord,slug,name,date,est_miles,est_hours,route_hint,line_geojson,travel,caveat)
+		  VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+			r.Slug, l.Ord, l.Slug, l.Name, l.Date, l.EstMiles, l.EstHours, l.RouteHint, l.Line, l.Travel, l.Caveat)
 		if err != nil {
 			return fmt.Errorf("seed leg %d: %w", l.Ord, err)
 		}
@@ -2581,18 +2585,18 @@ func (s *Store) refreshPlan(sd *seedData, prune bool, after func(*sql.Tx) error)
 
 	legIDs := map[int]int64{}
 	for _, l := range sd.Legs {
-		res, err := tx.Exec(`UPDATE legs SET slug=?,name=?,date=?,est_miles=?,est_hours=?,route_hint=?,line_geojson=?,travel=?
+		res, err := tx.Exec(`UPDATE legs SET slug=?,name=?,date=?,est_miles=?,est_hours=?,route_hint=?,line_geojson=?,travel=?,caveat=?
 		  WHERE ride_slug=? AND ord=?`,
-			l.Slug, l.Name, l.Date, l.EstMiles, l.EstHours, l.RouteHint, l.Line, l.Travel, r.Slug, l.Ord)
+			l.Slug, l.Name, l.Date, l.EstMiles, l.EstHours, l.RouteHint, l.Line, l.Travel, l.Caveat, r.Slug, l.Ord)
 		if err != nil {
 			return n, fmt.Errorf("refresh leg %d: %w", l.Ord, err)
 		}
 		if a, _ := res.RowsAffected(); a > 0 {
 			n.Legs++
 		} else {
-			if _, err := tx.Exec(`INSERT INTO legs (ride_slug,ord,slug,name,date,est_miles,est_hours,route_hint,line_geojson,travel)
-			  VALUES (?,?,?,?,?,?,?,?,?,?)`,
-				r.Slug, l.Ord, l.Slug, l.Name, l.Date, l.EstMiles, l.EstHours, l.RouteHint, l.Line, l.Travel); err != nil {
+			if _, err := tx.Exec(`INSERT INTO legs (ride_slug,ord,slug,name,date,est_miles,est_hours,route_hint,line_geojson,travel,caveat)
+			  VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+				r.Slug, l.Ord, l.Slug, l.Name, l.Date, l.EstMiles, l.EstHours, l.RouteHint, l.Line, l.Travel, l.Caveat); err != nil {
 				return n, fmt.Errorf("refresh new leg %d: %w", l.Ord, err)
 			}
 			n.LegsNew++

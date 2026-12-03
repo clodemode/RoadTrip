@@ -108,7 +108,8 @@
         {{else if .PlannedArrive}}<span class="muted">Plan: arrive {{clock .PlannedArrive .TZ}}</span>
         {{else if .PlannedDepart}}<span class="muted">Plan: depart {{clock .PlannedDepart .TZ}}</span>{{end}}
         {{if .Driver}}
-          {{if and .IsStart (not .ArrivedAt)}}<a class="btn btn-sm btn-primary" href="/driver/post">Start the drive</a>{{end}}
+          {{if and .IsStart (not .ArrivedAt)}}{{if .Opened}}<span class="muted opened">Packing, not driving yet</span>
+          <form method="post" action="/driver/ride/depart" class="d-inline"><button class="btn btn-sm btn-primary">Driving now</button></form>{{else}}<a class="btn btn-sm btn-primary" href="/driver/post">Start the drive</a>{{end}}{{end}}
           {{if .CheckIn}}<a class="btn btn-sm btn-primary" href="/driver/post?checkpoint={{.ID}}">Check in</a>{{end}}
           {{if .Nav}}{{if .NoAddr}}<span class="no-address muted small">No address on file</span>{{else}}{{$l := .Links}}
           <a class="btn btn-sm btn-outline-primary" href="{{$l.Waze}}" rel="noopener">Navigate in Waze <span class="nav-to">to {{.NavTo}}</span></a>
@@ -224,6 +225,7 @@
     <button type="button" class="btn btn-outline-dark rt-next" id="rt-next">Next</button>
     <button type="button" class="btn btn-outline-dark rt-mark" id="rt-fav" aria-label="Favourite this track">&#9825; Favourite</button>
     <button type="button" class="btn btn-outline-dark rt-mark" id="rt-bookmark" aria-label="Bookmark this point in the song">&#127919;&#9834; Mark</button>
+    <button type="button" class="btn btn-outline-dark rt-pos" id="rt-pos" aria-pressed="true" data-on-label="Send my position with each play" data-off-label="Play without my position">Play without my position</button>
     <button type="button" class="btn btn-outline-dark rt-ask" id="hud-drivetracks"><span class="rt-ico" aria-hidden="true">&#127925;</span> Ask Chester for an album</button>
   </div>
   {{with .Resume}}<button type="button" class="btn btn-primary rt-resume" id="rt-resume" data-album-id="{{.AlbumID}}" data-album="{{.Album}}" data-artist="{{.Artist}}" data-idx="{{.TrackIdx}}" data-pos="{{.PositionS}}">Resume {{.Album}}</button>{{end}}

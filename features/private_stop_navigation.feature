@@ -140,3 +140,15 @@ Feature: The signed-in trip-keeper navigates to a stop's own address
     Given D has the private address "7 Quill Hollow Lane, Pemberwick"
     When kris reads the Ride page's navigation
     Then the day's end Waze button reads "Navigate in Waze to 7 Quill Hollow Lane, Pemberwick"
+
+  # todo: todo-roadtrip-private-overlay-entries-are-keyed-by-checkpoint-order-within-a-ride-so-a-route-choice-that-adds-a-stop-moves-them-to-the-wrong-checkpoint
+  # An address typed on the Lodging screen is filed for the stop it was typed
+  # against, so a route choice that puts another stop under its number does
+  # not show it there.
+  Scenario: An address saved on the Lodging screen is filed for its own stop
+    Given B is a private place
+    When kris types the address "7 Quill Hollow Lane, Pemberwick" for B on the Lodging screen and saves it
+    Then the overlay still holds the address filed for "Birch Gate"
+    When the stop "Elsewhere Corners" takes the number of B
+    And kris reads the driver screen's navigation
+    Then the driver links are empty and the driver screen says there is no address
