@@ -194,6 +194,11 @@ type planOptView struct {
 	// the page carries it hidden, so a switch in the browser can bring it back.
 	InForce bool
 	Choices []planChoiceView
+	// Settled is an option whose every choice but the selected one would
+	// change a day already driven: the page shows the selection as one line
+	// and draws no radios. Picked is that selected choice.
+	Settled bool
+	Picked  *planChoiceView
 }
 
 type planChoiceView struct {
@@ -202,13 +207,21 @@ type planChoiceView struct {
 	// Note is the choice's own road, in numbers: "614.2 mi" or, when the
 	// choice spans more than one day, "392.9 + 113.6 mi".
 	Note string
+	// Locked is the plan guard's reason this choice would be refused for what
+	// has been driven (routeGuard), "" when it is open.
+	Locked string
 }
 
-func (st *planState) optViews(choices map[string]string) []planOptView {
+// optViews draws the options. guard, when given, is the plan guard run
+// read-only on a selection (routeGuard): a choice it refuses is Locked with its
+// reason, and an option in force whose every other choice is Locked is
+// Settled.
+func (st *planState) optViews(choices map[string]string, guard func(map[string]string) string) []planOptView {
 	var out []planOptView
 	force := st.Doc.inForce(choices)
 	for _, o := range st.Doc.Options {
 		ov := planOptView{ID: o.ID, Title: o.Title, InForce: force[o.ID]}
+		others, locked := 0, 0
 		for _, c := range o.Choices {
 			// The road this choice puts on the plan, the other options as they are.
 			with := map[string]string{}
@@ -227,8 +240,22 @@ func (st *planState) optViews(choices map[string]string) []planOptView {
 			if len(parts) > 0 {
 				note = strings.Join(parts, " + ") + " mi"
 			}
-			ov.Choices = append(ov.Choices, planChoiceView{ID: c.ID, Label: c.Label, Detail: c.Detail,
-				Checked: choices[o.ID] == c.ID, Note: note})
+			cv := planChoiceView{ID: c.ID, Label: c.Label, Detail: c.Detail,
+				Checked: choices[o.ID] == c.ID, Note: note}
+			if !cv.Checked && ov.InForce && guard != nil {
+				others++
+				if cv.Locked = guard(with); cv.Locked != "" {
+					locked++
+				}
+			}
+			ov.Choices = append(ov.Choices, cv)
+		}
+		if others > 0 && locked == others {
+			for i := range ov.Choices {
+				if ov.Choices[i].Checked {
+					ov.Settled, ov.Picked = true, &ov.Choices[i]
+				}
+			}
 		}
 		out = append(out, ov)
 	}
@@ -257,6 +284,19 @@ func (a *App) planPage(w http.ResponseWriter, r *http.Request) {
 	choices, start, _ := st.requested(r.URL.Query(), false)
 	st.Doc.Waypoints = a.planWaypoints(r, st.Ride.Slug)
 	sum := st.Doc.summarize(choices, start)
+	// What has been driven settles a choice: the guard planSave runs, read-only,
+	// on each choice the page offers. A selection the document cannot be built
+	// for is left to the save to refuse; only the guard's own reasons lock.
+	var guard func(map[string]string) string
+	if st.HasFile {
+		guard = func(with map[string]string) string {
+			why, err := a.routeGuard(st, start, with)
+			if err != nil {
+				return ""
+			}
+			return why
+		}
+	}
 	page := map[string]any{
 		"doc": st.Doc, "choices": choices, "start": start,
 		"saved": map[string]any{"choices": st.savedChoices(), "start": st.savedStart()},
@@ -274,7 +314,7 @@ func (a *App) planPage(w http.ResponseWriter, r *http.Request) {
 		planDesc = "The plan for " + st.Ride.Name + ": " + f + "."
 	}
 	a.render(w, r, "plan.html", map[string]any{
-		"Description": cutWords(planDesc, 160), "Title": "Plan", "Marks": marks, "Ride": st.Ride, "Sum": sum, "Opts": st.optViews(choices),
+		"Description": cutWords(planDesc, 160), "Title": "Plan", "Marks": marks, "Ride": st.Ride, "Sum": sum, "Opts": st.optViews(choices, guard),
 		"Start": start, "HasFile": st.HasFile, "Plan": page, "PageLeg": pageLeg,
 		// Codes in, fixed sentences out; an unknown code is the empty string.
 		"Error": planRefusals[r.URL.Query().Get("error")], "Notice": planNotices[r.URL.Query().Get("ok")],
@@ -739,4 +779,31 @@ func (a *App) routingAdd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "id": rp.ID, "after": rp.AfterOrd, "name": rp.Name})
+}
+
+// routingRemove takes back a routing point added on the road by mistake, while
+// it is still ahead (Store.RemoveRoutingPoint). 409 when it is refused.
+func (a *App) routingRemove(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		http.Error(w, "no such routing point", http.StatusBadRequest)
+		return
+	}
+	err = a.store.RemoveRoutingPoint(a.activeSlug(), id)
+	switch {
+	case errors.Is(err, ErrRoutingRefused):
+		writeJSON(w, http.StatusConflict, map[string]any{"status": "refused", "error": err.Error()})
+		return
+	case err != nil:
+		log.Printf("routing point remove: %v", err)
+		http.Error(w, "could not remove the routing point", http.StatusInternalServerError)
+		return
+	}
+	// The count, never the place.
+	log.Printf("routing point: removed one from %s", a.activeSlug())
+	if wantsHTML(r) {
+		http.Redirect(w, r, backTo(r, "/driver"), http.StatusSeeOther)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "id": id})
 }

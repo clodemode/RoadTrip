@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -34,6 +36,7 @@ type switchWorld struct {
 	routing []RoutingPoint
 	private []byte
 	stub    *apiStub
+	page    string // the Plan page, when it was read
 }
 
 func initPlanChoiceAfterDrivenDayScenarios(t *testing.T, sc *godog.ScenarioContext) {
@@ -200,6 +203,73 @@ func initPlanChoiceAfterDrivenDayScenarios(t *testing.T, sc *godog.ScenarioConte
 		}
 		return nil
 	})
+	// The Plan page, read by the trip-keeper: what it offers to pick and what it
+	// shows as settled or not available.
+	sc.Step(`^every day has been driven to its last stop and holds a post$`, func() error {
+		for _, l := range mustLegs(w.t, w.app, w.slug) {
+			for _, c := range l.Checkpoints {
+				if err := w.app.store.SetArrived(c.ID, time.Now(), nil); err != nil {
+					return err
+				}
+			}
+			if err := w.postsOn(l, 0, 1); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	sc.Step(`^the Plan page is read$`, func() error {
+		rec := send(w.t, w.app, "GET", "/plan", testToken, "", nil)
+		if rec.Code != http.StatusOK {
+			return fmt.Errorf("/plan answered %d", rec.Code)
+		}
+		w.page = rec.Body.String()
+		return nil
+	})
+	sc.Step(`^the Plan page offers the second night "([^"]*)" to pick$`, func(c string) error {
+		in := planRadio(w.page, "tonight", c)
+		if in == "" || strings.Contains(in, "disabled") {
+			return fmt.Errorf("the Plan page does not offer %q to pick: %q", c, in)
+		}
+		return nil
+	})
+	sc.Step(`^the Plan page shows the second night "([^"]*)" as not available(?:, saying "([^"]*)")?$`, func(c, words string) error {
+		in := planRadio(w.page, "tonight", c)
+		if !strings.Contains(in, "disabled") {
+			return fmt.Errorf("%q is offered to pick: %q", c, in)
+		}
+		l := html.UnescapeString(planChoiceLabel(w.page, c))
+		if !strings.Contains(l, "Not available: ") || !strings.Contains(l, words) {
+			return fmt.Errorf("the Plan page does not say why %q is not available (want %q): %s", c, words, l)
+		}
+		return nil
+	})
+	sc.Step(`^the Plan page shows the second night settled on "([^"]*)"$`, func(label string) error {
+		fs := regexp.MustCompile(`(?s)<fieldset class="plan-opt[^"]*" id="opt-tonight"[^>]*>.*?</fieldset>`).FindString(w.page)
+		if !strings.Contains(fs, "plan-settled") || !strings.Contains(html.UnescapeString(fs), "Settled: <b>"+label+"</b>") {
+			return fmt.Errorf("the second night is not shown settled on %q: %s", label, fs)
+		}
+		if !strings.Contains(fs, `<input type="hidden" name="opt-tonight" value="near">`) {
+			return fmt.Errorf("the settled option does not carry its choice in the form: %s", fs)
+		}
+		return nil
+	})
+	sc.Step(`^the Plan page offers no second night to pick$`, func() error {
+		if regexp.MustCompile(`type="radio" name="opt-tonight"`).MatchString(w.page) {
+			return fmt.Errorf("the Plan page still draws second-night radios")
+		}
+		return nil
+	})
+}
+
+// planRadio is the radio input the Plan page draws for one choice, "" when none.
+func planRadio(page, opt, choice string) string {
+	return regexp.MustCompile(`<input[^>]*type="radio" name="opt-` + regexp.QuoteMeta(opt) + `" value="` + regexp.QuoteMeta(choice) + `"[^>]*>`).FindString(page)
+}
+
+// planChoiceLabel is the label block around one choice's radio.
+func planChoiceLabel(page, choice string) string {
+	return regexp.MustCompile(`(?s)<label class="plan-choice[^"]*">\s*<input[^>]*value="` + regexp.QuoteMeta(choice) + `"[^>]*>.*?</label>`).FindString(page)
 }
 
 // postsOn makes n pinned posts on the leg, on the stop when one is named.

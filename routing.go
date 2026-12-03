@@ -170,9 +170,32 @@ type rpKey struct {
 	lat, lng float64
 }
 
+// passedOrdByLeg is latestPassedOrd for every leg of a ride, read inside a
+// transaction: the order of the last stop arrived at or skipped, by leg order.
+// A leg the car has passed no stop of is absent (0).
+func passedOrdByLeg(tx *sql.Tx, rideSlug string) (map[int]int, error) {
+	rows, err := tx.Query(`SELECT l.ord, MAX(c.ord) FROM checkpoints c JOIN legs l ON l.id=c.leg_id
+	  WHERE l.ride_slug=? AND (c.arrived_at<>'' OR c.skipped_at<>'') GROUP BY l.ord`, rideSlug)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int]int{}
+	for rows.Next() {
+		var l, o int
+		if err := rows.Scan(&l, &o); err != nil {
+			return nil, err
+		}
+		out[l] = o
+	}
+	return out, rows.Err()
+}
+
 // routingConflicts is planConflicts' routing half: a plan may not change the
-// routing points the document owns on a leg that has been driven. It appends
-// to the reasons the other half found.
+// routing points the document owns behind the car on a leg that has been
+// driven, those before the latest stop passed (after_ord less than it, the
+// rule AddRoutingPoint uses). Points at or after it are ahead of the car and
+// may change with the road. It appends to the reasons the other half found.
 func routingConflicts(tx *sql.Tx, sd *seedData, reasons []string) ([]string, error) {
 	driven, err := drivenLegs(tx, sd.Ride.Slug)
 	if err != nil {
@@ -180,6 +203,10 @@ func routingConflicts(tx *sql.Tx, sd *seedData, reasons []string) ([]string, err
 	}
 	if len(driven) == 0 {
 		return reasons, nil
+	}
+	passed, err := passedOrdByLeg(tx, sd.Ride.Slug)
+	if err != nil {
+		return nil, err
 	}
 	have := map[int]map[rpKey]bool{}
 	rows, err := tx.Query(`SELECT l.ord, r.after_ord, r.name, r.lat, r.lng FROM routing_points r
@@ -194,6 +221,9 @@ func routingConflicts(tx *sql.Tx, sd *seedData, reasons []string) ([]string, err
 		if err := rows.Scan(&o, &k.after, &k.name, &k.lat, &k.lng); err != nil {
 			return nil, err
 		}
+		if k.after >= passed[o] {
+			continue
+		}
 		if have[o] == nil {
 			have[o] = map[rpKey]bool{}
 		}
@@ -204,6 +234,9 @@ func routingConflicts(tx *sql.Tx, sd *seedData, reasons []string) ([]string, err
 	}
 	want := map[int]map[rpKey]bool{}
 	for _, x := range sd.Routing {
+		if x.After >= passed[x.LegOrd] {
+			continue
+		}
 		if want[x.LegOrd] == nil {
 			want[x.LegOrd] = map[rpKey]bool{}
 		}
@@ -222,7 +255,7 @@ func routingConflicts(tx *sql.Tx, sd *seedData, reasons []string) ([]string, err
 			}
 		}
 		if !same {
-			reasons = append(reasons, fmt.Sprintf("leg %d has been driven and the new plan changes its routing points", o))
+			reasons = append(reasons, fmt.Sprintf("leg %d has been driven and the new plan changes its routing points behind the car", o))
 		}
 	}
 	return reasons, nil
@@ -304,6 +337,42 @@ func (s *Store) AddRoutingPoint(rideSlug, legSlug string, after int, name string
 	return &RoutingPoint{ID: id, LegID: leg.ID, AfterOrd: after, Name: name, Lat: lat, Lng: lng, Source: routingFromRoad}, nil
 }
 
+// roadPointRemovable is the rule a routing point may be removed by: one added
+// on the road (the trip document's points change only with the document) and
+// not behind the latest stop the car has passed on its leg, the same rule
+// AddRoutingPoint adds by.
+func roadPointRemovable(leg *Leg, rp RoutingPoint) bool {
+	return rp.Source == routingFromRoad && rp.AfterOrd >= latestPassedOrd(leg)
+}
+
+// RemoveRoutingPoint is the trip-keeper taking back a routing point added on
+// the road by mistake, while it is still ahead of the car. It deletes that
+// routing_points row and touches nothing else. ErrRoutingRefused for a point
+// the ride does not hold, a point the trip document carries, or one the car
+// has passed.
+func (s *Store) RemoveRoutingPoint(rideSlug string, id int64) error {
+	legs, err := s.Legs(rideSlug)
+	if err != nil {
+		return err
+	}
+	for i := range legs {
+		for _, rp := range legs[i].RoutingPoints {
+			if rp.ID != id {
+				continue
+			}
+			if rp.Source != routingFromRoad {
+				return fmt.Errorf("%w: that routing point is the trip document's and changes only with it", ErrRoutingRefused)
+			}
+			if !roadPointRemovable(&legs[i], rp) {
+				return fmt.Errorf("%w: leg %d has been driven past stop %d and the road already driven does not change", ErrRoutingRefused, legs[i].Ord, latestPassedOrd(&legs[i]))
+			}
+			_, err := s.db.Exec(`DELETE FROM routing_points WHERE id=? AND leg_id=? AND source=?`, id, legs[i].ID, routingFromRoad)
+			return err
+		}
+	}
+	return fmt.Errorf("%w: the ride holds no routing point %d", ErrRoutingRefused, id)
+}
+
 // nextRoutingPoint is the first routing point on a leg the car has not passed
 // and that lies before the next stop. A point is passed once a stop after it is
 // arrived at or skipped, or once the car's progress along the leg is at it. The
@@ -360,6 +429,10 @@ type waypointView struct {
 	Lat     float64 `json:"lat"`
 	Lng     float64 `json:"lng"`
 	Passed  bool    `json:"passed"`
+	// ID and Removable are for the trip-keeper's Remove beside a point added
+	// on the road and still ahead (roadPointRemovable); never in the JSON.
+	ID        int64 `json:"-"`
+	Removable bool  `json:"-"`
 }
 
 // routingShown is which of a ride's routing points a viewer may be shown. A
@@ -377,8 +450,9 @@ func routingShown(legs []Leg, keeper bool) func(RoutingPoint) bool {
 
 // rideWaypoints is every routing point of the ride a viewer may be shown, in
 // order along each leg, each passed or ahead by the Ride page's rule
-// (routingAhead: the stamps, or the car's furthest held position).
-func rideWaypoints(legs []Leg, held []Post, show func(RoutingPoint) bool) []waypointView {
+// (routingAhead: the stamps, or the car's furthest held position). With
+// keeper, a point added on the road and still ahead is marked Removable.
+func rideWaypoints(legs []Leg, held []Post, show func(RoutingPoint) bool, keeper bool) []waypointView {
 	out := []waypointView{}
 	for i := range legs {
 		leg := &legs[i]
@@ -391,7 +465,8 @@ func rideWaypoints(legs []Leg, held []Post, show func(RoutingPoint) bool) []wayp
 				continue
 			}
 			out = append(out, waypointView{Name: rp.Name, LegSlug: leg.Slug, LegOrd: leg.Ord, After: rp.AfterOrd,
-				Lat: rp.Lat, Lng: rp.Lng, Passed: !ahead[rp.ID]})
+				Lat: rp.Lat, Lng: rp.Lng, Passed: !ahead[rp.ID], ID: rp.ID,
+				Removable: keeper && ahead[rp.ID] && roadPointRemovable(leg, rp)})
 		}
 	}
 	return out

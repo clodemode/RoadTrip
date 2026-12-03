@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"strings"
@@ -142,21 +143,39 @@ func (a *App) routeChoices(cx *chesterContext, legs []Leg, di dayInfo) string {
 // routeLocked is the plan guard's first reason to refuse that selection, run
 // read-only the way planSave would run it, or "" when it would take.
 func (a *App) routeLocked(st *planState, start string, choices map[string]string) string {
+	why, err := a.routeGuard(st, start, choices)
+	switch {
+	case errors.Is(err, errPlanCannotTake):
+		return "the plan cannot take it"
+	case err != nil:
+		return "it could not be checked"
+	}
+	return why
+}
+
+// errPlanCannotTake is a selection the trip document cannot be built or
+// checked for, before the plan guard is asked.
+var errPlanCannotTake = errors.New("the plan cannot take it")
+
+// routeGuard is the plan guard run read-only on a selection, the way planSave
+// would run it: the first reason it refuses for what has been driven, or ""
+// when it would take. The Plan page and Chester's ROUTE CHOICES share it.
+func (a *App) routeGuard(st *planState, start string, choices map[string]string) (string, error) {
 	sd, err := parseSeedBytes(st.Raw, st.Ride.Slug, &Selection{StartDate: start, Choices: choices})
 	if err == nil {
 		err = checkPlan(sd)
 	}
 	if err != nil {
-		return "the plan cannot take it"
+		return "", errPlanCannotTake
 	}
 	reasons, err := a.store.PlanConflictsFor(sd)
 	if err != nil {
-		return "it could not be checked"
+		return "", err
 	}
 	if len(reasons) > 0 {
-		return reasons[0]
+		return reasons[0], nil
 	}
-	return ""
+	return "", nil
 }
 
 // checkProposal validates one propose_route_choice call against the plan it

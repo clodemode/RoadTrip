@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -143,6 +144,52 @@ func initRoutingPointsScenarios(t *testing.T, sc *godog.ScenarioContext) {
 			return fmt.Errorf("the fixture has no %q", name)
 		}
 		w.last = pushTrip(w.t, w.app, []byte(strings.ReplaceAll(string(raw), name, name+" Two")), "")
+		return nil
+	})
+	sc.Step(`^the document is pushed again without "([^"]*)"$`, func(name string) error {
+		raw, err := os.ReadFile(filepath.Join("testdata", "routing-trip-fixture.geojson"))
+		if err != nil {
+			return err
+		}
+		var doc map[string]any
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			return err
+		}
+		var kept []any
+		for _, f := range doc["features"].([]any) {
+			p, _ := f.(map[string]any)["properties"].(map[string]any)
+			if p["kind"] == "routing" && p["name"] == name {
+				continue
+			}
+			kept = append(kept, f)
+		}
+		if len(kept) == len(doc["features"].([]any)) {
+			return fmt.Errorf("the fixture has no routing point %q", name)
+		}
+		doc["features"] = kept
+		body, _ := json.Marshal(doc)
+		w.last = pushTrip(w.t, w.app, body, "")
+		return nil
+	})
+	sc.Step(`^the re-push is taken$`, func() error {
+		if w.last.Code != http.StatusOK {
+			return fmt.Errorf("answered %d, want 200: %s", w.last.Code, w.last.Body.String())
+		}
+		return nil
+	})
+	sc.Step(`^day 1 holds the routing points "([^"]*)"$`, func(list string) error {
+		var got []string
+		for _, l := range mustLegs(w.t, w.app, w.slug) {
+			if l.Slug == "day-1-ridge" {
+				for _, r := range l.RoutingPoints {
+					got = append(got, r.Name)
+				}
+			}
+		}
+		sort.Strings(got)
+		if g := strings.Join(got, ", "); g != list {
+			return fmt.Errorf("day 1 holds %q, want %q", g, list)
+		}
 		return nil
 	})
 	sc.Step(`^the push is refused whole$`, func() error {

@@ -40,7 +40,7 @@ type dayEndView struct {
 	After   int
 	CanAdd  bool // the place search is configured
 	Query   string
-	Found   *foundPlace
+	Found   []foundPlace // up to addStopResults places, best first
 	FindErr string
 	// nearLat/nearLng bias the place search to the day's road: the middle
 	// vertex of the leg's planned line, a planning-grade public point that is
@@ -66,6 +66,10 @@ func lineMiddle(line json.RawMessage) (lat, lng float64) {
 	}
 	return (a[1] + b[1]) / 2, (a[0] + b[0]) / 2
 }
+
+// addStopResults is how many places Add a stop offers to pick from: a place
+// with a common name may come back as the wrong town first.
+const addStopResults = 5
 
 // foundPlace is what the place search answered, shown once for a look before
 // it is added. The coordinate rides in the Add form only.
@@ -255,8 +259,8 @@ func dayEnd(legs []Leg, leg *Leg, multi bool, addr map[int]string, held []Post) 
 	return v
 }
 
-// lookupStop asks the place search for the one place the trip-keeper typed,
-// for a look before it is added. The result is shown by name; the error names
+// lookupStop asks the place search for the places the trip-keeper typed, up
+// to addStopResults of them, for a look before one is added. The result is shown by name; the error names
 // no URL and no key (freeWhy).
 func (a *App) lookupStop(r *http.Request, de *dayEndView) {
 	de.Query = cleanLine(r.URL.Query().Get("stop"), freeMaxDest)
@@ -269,13 +273,15 @@ func (a *App) lookupStop(r *http.Request, de *dayEndView) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), freeTimeout)
 	defer cancel()
-	st, err := a.freeSvc().geocodeNear(ctx, a.userOf(r), de.Query, de.nearLat, de.nearLng)
+	sts, err := a.freeSvc().geocodeNearMany(ctx, a.userOf(r), de.Query, de.nearLat, de.nearLng, addStopResults)
 	switch {
 	case errors.Is(err, errNoPlace):
 		de.FindErr = "No place found for " + de.Query + "."
 	case err != nil:
 		de.FindErr = "The place search did not answer: " + freeWhy(err)
 	default:
-		de.Found = &foundPlace{Label: st.Label, Lat: st.Lat, Lng: st.Lng}
+		for _, st := range sts {
+			de.Found = append(de.Found, foundPlace{Label: st.Label, Lat: st.Lat, Lng: st.Lng})
+		}
 	}
 }
