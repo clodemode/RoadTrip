@@ -59,15 +59,16 @@ func (a *App) mayView(r *http.Request, slug string) bool {
 	return a.auth.IsAuthed(r) && a.auth.mayRide(r, slug, a.activeSlug())
 }
 
-// shownSlug is the ride the public pages are drawn from for this request: the
-// ride the site shows when the request may see it, else the most recent
-// public ride, else "" (a plain page).
+// shownSlug is the ride the pages are drawn from for this request when the
+// address names none: a signed-in person's own ride (myRide), else the ride
+// the site shows, when the request may see it; else the most recent public
+// ride; else "" (a plain page).
 func (a *App) shownSlug(r *http.Request) string {
-	active := a.activeSlug()
-	if a.mayView(r, active) {
-		return active
+	home := a.homeSlug(r)
+	if a.mayView(r, home) {
+		return home
 	}
-	return a.lastPublicSlug(active)
+	return a.lastPublicSlug(home)
 }
 
 // visitorSlug is shownSlug for a request that carries no session: what a

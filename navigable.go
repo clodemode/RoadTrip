@@ -218,7 +218,7 @@ func readyPrint(c Checkpoint, addr string) string {
 }
 
 func (a *App) readyRows(r *http.Request) (*rideView, []readyRow, error) {
-	rv, err := a.loadRide()
+	rv, err := a.loadMyRide(r)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -268,7 +268,7 @@ func (a *App) readyTick(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	rv, err := a.loadRide()
+	rv, err := a.loadMyRide(r)
 	if err != nil {
 		http.Error(w, "database error", 500)
 		return
@@ -297,9 +297,10 @@ func (a *App) readyTick(w http.ResponseWriter, r *http.Request) {
 	http.NotFound(w, r)
 }
 
-// noAddressFor is the notice for the active ride on the pages that carry it.
-func (a *App) noAddressFor() string {
-	miss, err := a.rideNavMissing(a.activeSlug())
+// noAddressFor is the notice for ride slug (the driver's own) on the pages
+// that carry it.
+func (a *App) noAddressFor(slug string) string {
+	miss, err := a.rideNavMissing(slug)
 	if err != nil {
 		return ""
 	}

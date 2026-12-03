@@ -79,7 +79,7 @@ func initAuditSecurityScenarios(t *testing.T, sc *godog.ScenarioContext) *auditW
 		w.snapshotRides() // concurrent_travellers.feature reads every ride's count
 		w.sent = "written by bob"
 		addr = strings.ReplaceAll(addr, "SECOND", w.second)
-		w.rec = doAs(t, w.app, w.users["bob"], "POST", addr, url.Values{"kind": {"note"}, "title": {w.sent}, "body": {"x"}})
+		w.rec = postNote(t, w.app, w.users["bob"], "", addr, w.sent)
 		return nil
 	})
 	sc.Step(`^the site answers (\d+)$`, func(code int) error {

@@ -151,7 +151,7 @@ type etaOut struct {
 
 // etaJSON is GET /driver/eta.json: the ledger and how well it did.
 func (a *App) etaJSON(w http.ResponseWriter, r *http.Request) {
-	ride := a.activeSlug()
+	ride := a.myRide(r)
 	rows, err := a.store.ETALedger(ride)
 	if err != nil {
 		http.Error(w, "the ledger could not be read", http.StatusInternalServerError)

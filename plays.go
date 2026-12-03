@@ -136,7 +136,7 @@ func (a *App) nowPlayingFor(ride string, now time.Time) *tracksDoc {
 	}
 	doc := tracksDocOf(plays, now)
 	doc.Listen = a.listenOn()
-	if a.rideIsFinished() {
+	if a.slugFinished(ride) {
 		doc.Finished, doc.Now, doc.Last = true, nil, nil
 	}
 	return doc
@@ -145,8 +145,8 @@ func (a *App) nowPlayingFor(ride string, now time.Time) *tracksDoc {
 // tracksJSON: GET /tracks.json, open to a visitor like the home page.
 func (a *App) tracksJSON(w http.ResponseWriter, r *http.Request) {
 	var doc *tracksDoc
-	if active := a.activeSlug(); a.mayView(r, active) {
-		doc = a.nowPlayingFor(active, time.Now())
+	if home := a.homeSlug(r); a.mayView(r, home) {
+		doc = a.nowPlayingFor(home, time.Now())
 	}
 	if doc == nil {
 		doc = &tracksDoc{Tracks: []playView{}, Listen: a.listenOn()}
@@ -188,8 +188,8 @@ func startedOf(r *http.Request, albumID int64, idx int) (startedPlay, bool) {
 // was logged) and the ride's newest pinned post, which goes through
 // publishPosition here; a play with neither, or only an old one, has none.
 // Nothing is logged: a place or a note must not reach a log line.
-func (a *App) recordPlay(user string, sp startedPlay, now time.Time) error {
-	rv, err := a.loadRide()
+func (a *App) recordPlay(user, slug string, sp startedPlay, now time.Time) error {
+	rv, err := a.loadRideSlug(slug)
 	if err != nil {
 		return err
 	}

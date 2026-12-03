@@ -327,16 +327,17 @@ func (a *App) roadtracksState(w http.ResponseWriter, r *http.Request) {
 	// A track that has just started sounding is also a play (plays.go). The
 	// resume point is saved either way; a play that cannot be kept is not an error.
 	if sp, ok := startedOf(r, id, idx); ok {
-		_ = a.recordPlay(a.userOf(r), sp, time.Now())
+		mine := a.myRide(r)
+		_ = a.recordPlay(a.userOf(r), mine, sp, time.Now())
 		// A start that came with the phone's position is a trail point too.
 		lat, lng := formCoord(r, "lat", 90), formCoord(r, "lng", 180)
 		if lat == nil || lng == nil {
 			lat, lng = a.simFix(r)
 		}
-		// A trail point is a write to the ride the site shows (and may stamp
+		// A trail point is a write to the player's own ride (and may stamp
 		// its departure), so only a driver of that ride leaves one.
-		if lat != nil && lng != nil && a.auth.mayRide(r, a.activeSlug(), a.activeSlug()) {
-			a.dropTrailPoint(*lat, *lng, trailSourcePlay, time.Now())
+		if lat != nil && lng != nil && a.auth.mayRide(r, mine, a.activeSlug()) {
+			a.dropTrailPoint(mine, *lat, *lng, trailSourcePlay, time.Now())
 		}
 	}
 	w.WriteHeader(http.StatusNoContent)

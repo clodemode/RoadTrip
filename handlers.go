@@ -103,7 +103,7 @@ func (a *App) funcs() template.FuncMap {
 			return stopRow{Checkpoint: c, LegOrd: legOrd, Driver: driver, ChesterOn: chesterOn, Next: c.ID == nextID, ShowTZ: showTZ, Addr: addr,
 				Nav:     driver && open && (c.ID == nextID || c.LegID == navLegID),
 				CheckIn: driver && open && started,
-				Opened:  c.IsStart && c.ArrivedAt == "" && a.tripOpened(a.activeSlug())}
+				Opened:  c.IsStart && c.ArrivedAt == "" && a.tripOpened(a.store.rideOfLeg(c.LegID))}
 		},
 		"legColor":   legColor,
 		"trimPrefix": func(s, prefix string) string { return strings.TrimPrefix(s, prefix) },
@@ -247,6 +247,7 @@ func (a *App) routes() http.Handler {
 	// which ride the site shows, and the saved selection. Same gate as above.
 	mux.Handle("POST /driver/trip", a.requireKeeper(a.tripPush))
 	mux.Handle("POST /driver/ride/active", a.requireKeeper(a.rideActivate))
+	mux.Handle("POST /driver/ride/mine", a.requireAuth(a.rideMine)) // the trip this person works on (my_ride.go)
 	// Driving now: the departure stamped at the tap (departure.go).
 	mux.Handle("POST /driver/ride/depart", a.requireRide(a.rideDepart))
 	mux.Handle("POST /driver/ride/{slug}/delete", a.requireKeeper(a.rideDelete))
@@ -415,16 +416,16 @@ func logRequests(h http.Handler) http.Handler {
 	})
 }
 
-// requireRide is requireAuth plus a ride check: a driver is on the ride the
-// site shows or gets a 403. Every handler behind it reads and writes that ride
-// and no other, so nothing in the address names a ride: a ?ride= here was once
-// checked instead of the shown ride and let a driver of one ride write to
+// requireRide is requireAuth plus a ride check: the ride this request works
+// on (myRide: the person's own trip; the ride the site shows for the push
+// token) must be one they may ride, or a 403. Every handler behind it reads
+// and writes that ride and no other, so nothing in the address names a ride:
+// a ?ride= here was once checked instead and let a driver of one ride write to
 // another (audit, 2026-11-16). An admin and the push token are on every ride.
 // A handler that takes a post by its number asks ridePost for it.
 func (a *App) requireRide(next http.HandlerFunc) http.Handler {
 	return a.requireAuth(func(w http.ResponseWriter, r *http.Request) {
-		slug := a.activeSlug()
-		if !a.auth.mayRide(r, slug, slug) {
+		if !a.auth.mayRide(r, a.myRide(r), a.activeSlug()) {
 			a.refuseRide(w, r)
 			return
 		}
@@ -454,19 +455,20 @@ func (a *App) requireKeeper(next http.HandlerFunc) http.Handler {
 }
 
 // ridePost is Store.Post for a handler behind requireRide: the post, only if
-// it is on a leg of the ride the site shows. A post of any other ride is the
-// same answer as no such post, so its number tells a driver nothing.
-func (a *App) ridePost(id int64) (*Post, error) {
+// it is on a leg of the ride this request works on (myRide). A post of any
+// other ride is the same answer as no such post, so its number tells a driver
+// nothing.
+func (a *App) ridePost(r *http.Request, id int64) (*Post, error) {
 	p, err := a.store.Post(id)
 	if err != nil {
 		return nil, err
 	}
-	legs, err := a.store.Legs(a.activeSlug())
+	legs, err := a.store.Legs(a.myRide(r))
 	if err != nil {
 		return nil, err
 	}
 	if !legInRide(legs, p.LegID) {
-		return nil, fmt.Errorf("post %d is not on the ride the site shows", id)
+		return nil, fmt.Errorf("post %d is not on the ride this request works on", id)
 	}
 	return p, nil
 }
@@ -566,9 +568,12 @@ func (a *App) render(w http.ResponseWriter, r *http.Request, name string, data m
 	authed := a.auth.IsAuthed(r)
 	data["Authed"] = authed
 	data["IsAdmin"] = a.auth.IsAdmin(r)
-	// Driver: signed in AND on the ride the site shows. The ride's tools (post,
-	// lodging, GeoJSON, plan controls) are drawn only for these.
-	data["Driver"] = authed && a.auth.mayRide(r, a.activeSlug(), a.activeSlug())
+	// Driver: signed in AND on the ride this request works on (myRide), which
+	// is the ride a page without ?ride= is drawn from for a signed-in person.
+	// The ride's tools (post, lodging, GeoJSON, plan controls) are drawn only
+	// for these.
+	mine := a.myRide(r)
+	data["Driver"] = authed && a.auth.mayRide(r, mine, a.activeSlug())
 	if data["LookingAt"] != nil {
 		// A past or next trip is read, never driven: none of the ride's tools.
 		data["Driver"] = false
@@ -582,7 +587,7 @@ func (a *App) render(w http.ResponseWriter, r *http.Request, name string, data m
 	// Stops the driver cannot navigate to say so on the Plan page and the
 	// driver screen, to the signed-in driver only (navigable.go).
 	if (name == "plan.html" || name == "driver.html") && data["Driver"] == true {
-		data["NoAddress"] = a.noAddressFor()
+		data["NoAddress"] = a.noAddressFor(mine)
 	}
 	if authed {
 		// Every page goes through here, and this is where the session is known.
@@ -614,9 +619,9 @@ func (a *App) render(w http.ResponseWriter, r *http.Request, name string, data m
 	}
 	data["SimOn"] = data["SimBanner"] != ""
 	// Whether the masthead links to Chester: signed in, and switched on.
-	data["ChesterOn"] = authed && a.chester != nil && !a.rideIsFinished()
+	data["ChesterOn"] = authed && a.chester != nil && !a.slugFinished(mine)
 	// Whether the plan and ride pages link to Chester's route change.
-	data["RerouteOn"] = data["ChesterOn"] == true && a.hasRouteChoices()
+	data["RerouteOn"] = data["ChesterOn"] == true && a.hasRouteChoices(mine)
 	// The cast line's trip-keeper: the shown ride's owner, by display name.
 	if rd, ok := data["Ride"].(*Ride); ok && rd != nil && rd.Slug != "" {
 		if o := a.rideOwner(rd.Slug); o != "" {
@@ -1278,7 +1283,7 @@ func (a *App) ridePage(w http.ResponseWriter, r *http.Request, ask *listenAsk) {
 	// The waypoints: listed between the stops and drawn on the map. Anyone
 	// but the trip-keeper is shown none at or beside a private place.
 	// The trip-keeper's own page also reads the driver screen's private points.
-	keeper := a.isDriver(r) && viewed == a.activeSlug()
+	keeper := a.isDriver(r) && viewed == a.myRide(r)
 	wayTrail := a.withTrail(rv.Ride.Slug, posts)
 	if keeper {
 		wayTrail = a.withDriverTrail(rv.Ride.Slug, posts)
@@ -1420,9 +1425,9 @@ func (s stopRow) NoAddr() bool { return navTarget(s.Checkpoint, s.Addr) == navNo
 func (s stopRow) NavTo() string { return stopNavLabel(s.Checkpoint, s.Addr) }
 
 // isDriver is render's Driver rule, for a handler that must decide before it
-// renders: signed in AND on the ride the site shows.
+// renders: signed in AND on the ride this request works on (myRide).
 func (a *App) isDriver(r *http.Request) bool {
-	return a.auth.IsAuthed(r) && a.auth.mayRide(r, a.activeSlug(), a.activeSlug())
+	return a.auth.IsAuthed(r) && a.auth.mayRide(r, a.myRide(r), a.activeSlug())
 }
 
 // postCard is what the post_card template is called with: the post, plus
@@ -1558,7 +1563,7 @@ func (a *App) photos(w http.ResponseWriter, r *http.Request) {
 // and pinned posts as Points. Fuzzed checkpoints are already snapped by the
 // store, and a post pinned to one carries the snapped point.
 func (a *App) routeGeoJSON(w http.ResponseWriter, r *http.Request) {
-	rv, err := a.loadRide()
+	rv, err := a.loadMyRide(r)
 	if err != nil {
 		http.NotFound(w, r)
 		return
@@ -2042,7 +2047,7 @@ func (a *App) checkInFromPhoto(r *http.Request, legs []Leg, post *Post, photo *P
 	// A stop that sits at the start is not a candidate until the car has been
 	// away (Kris, 2026-11-18): on a round trip the finish shares the start's
 	// point, so any position at home would reach it.
-	away := a.awayFromStart(a.activeSlug(), legs)
+	away := a.awayFromStart(a.myRide(r), legs)
 	st := tripStart(legs)
 	best, bestKm := -1, 0.0
 	heldAtStart := false
@@ -2220,7 +2225,7 @@ func nextStopName(legs []Leg) string {
 }
 
 func (a *App) renderPostForm(w http.ResponseWriter, r *http.Request, status int, errMsg string) {
-	rv, err := a.loadRide()
+	rv, err := a.loadMyRide(r)
 	if err != nil {
 		http.NotFound(w, r)
 		return
@@ -2576,7 +2581,7 @@ func pinInputFrom(r *http.Request, cp *Checkpoint, exifLat, exifLng *float64) pi
 }
 
 func (a *App) postCreate(w http.ResponseWriter, r *http.Request) {
-	rv, err := a.loadRide()
+	rv, err := a.loadMyRide(r)
 	if err != nil {
 		http.NotFound(w, r)
 		return
@@ -2909,8 +2914,8 @@ func (a *App) postCreate(w http.ResponseWriter, r *http.Request) {
 		}
 		if v := a.vouchFor(r, exLat, exLng); v != nil {
 			at, _ := arrivalAt(photo, loc, start.TZ, v.src)
-			if a.maybeDepart(v.lat, v.lng, at, v.src) {
-				if nrv, err := a.loadRide(); err == nil {
+			if a.maybeDepart(rv.Ride.Slug, v.lat, v.lng, at, v.src) {
+				if nrv, err := a.loadMyRide(r); err == nil {
 					rv = nrv
 					start = tripStart(rv.Legs)
 				}
@@ -2979,7 +2984,7 @@ func (a *App) checkpointArrive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A checkpoint of another ride is no checkpoint here (see ridePost).
-	if legs, err := a.store.Legs(a.activeSlug()); err != nil || !legInRide(legs, cp.LegID) {
+	if legs, err := a.store.Legs(a.myRide(r)); err != nil || !legInRide(legs, cp.LegID) {
 		http.NotFound(w, r)
 		return
 	}
@@ -3030,7 +3035,7 @@ func (a *App) checkpointArrive(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "post_id is not a post id", http.StatusBadRequest)
 			return
 		}
-		p, err := a.ridePost(n)
+		p, err := a.ridePost(r, n)
 		if err != nil {
 			http.Error(w, "no post "+pid, http.StatusNotFound)
 			return
@@ -3103,7 +3108,7 @@ func (a *App) arriveCheckpoint(cp *Checkpoint, at time.Time, loc *LatLng) error 
 // scoreETAs scores the ETAs the screen showed for this stop and tells the bus
 // how they did: names and minutes, never a position.
 func (a *App) scoreETAs(cp *Checkpoint, at time.Time) {
-	rows, err := a.store.ScoreETA(a.activeSlug(), cp.ID, at)
+	rows, err := a.store.ScoreETA(a.store.rideOfLeg(cp.LegID), cp.ID, at)
 	if err != nil {
 		log.Printf("eta ledger: scoring %s: %v", cp.Name, err)
 		return
@@ -3164,7 +3169,7 @@ type censusPost struct {
 }
 
 func (a *App) postsJSON(w http.ResponseWriter, r *http.Request) {
-	rv, err := a.loadRide()
+	rv, err := a.loadMyRide(r)
 	if err != nil {
 		http.NotFound(w, r)
 		return
@@ -3202,7 +3207,7 @@ func (a *App) postDelete(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	p, err := a.ridePost(id)
+	p, err := a.ridePost(r, id)
 	if err != nil {
 		http.NotFound(w, r)
 		return
@@ -3236,12 +3241,12 @@ func (a *App) postRepin(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	post, err := a.ridePost(id)
+	post, err := a.ridePost(r, id)
 	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
-	rv, err := a.loadRide()
+	rv, err := a.loadMyRide(r)
 	if err != nil {
 		http.Error(w, "database error", 500)
 		return
@@ -3353,13 +3358,13 @@ func (a *App) postFuzz(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	post, err := a.ridePost(id)
+	post, err := a.ridePost(r, id)
 	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
 	if post.Lat != nil && post.Lng != nil && !post.HideLocation && !post.PinFuzzed {
-		rv, err := a.loadRide()
+		rv, err := a.loadMyRide(r)
 		if err != nil {
 			http.Error(w, "database error", 500)
 			return
@@ -3387,7 +3392,7 @@ func (a *App) postUnfuzz(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	post, err := a.ridePost(id)
+	post, err := a.ridePost(r, id)
 	if err != nil {
 		http.NotFound(w, r)
 		return
@@ -3395,7 +3400,7 @@ func (a *App) postUnfuzz(w http.ResponseWriter, r *http.Request) {
 	// A fuzzed post at a private place sits on that place's cell point. One
 	// tap does not put the door back on the map: it takes the second yes.
 	if post.Lat != nil && post.Lng != nil && r.PostFormValue("exact_at_private") != "yes" {
-		if rv, err := a.loadRide(); err == nil && nearPrivate(*post.Lat, *post.Lng, rideCheckpoints(rv.Legs)) != nil {
+		if rv, err := a.loadMyRide(r); err == nil && nearPrivate(*post.Lat, *post.Lng, rideCheckpoints(rv.Legs)) != nil {
 			log.Printf("post %d: unfuzz at a private place was not confirmed, left fuzzy", id)
 			http.Redirect(w, r, backTo(r, "/"), http.StatusSeeOther)
 			return
@@ -3426,7 +3431,7 @@ const maxPrivateBytes = 64 << 10 // 64 KB
 // the way a post can. Before it, the only way in was an sftp prompt from a
 // laptop, which is not a thing anyone has in a moving car.
 func (a *App) lodgingForm(w http.ResponseWriter, r *http.Request) {
-	rv, err := a.loadRide()
+	rv, err := a.loadMyRide(r)
 	if err != nil {
 		http.Error(w, "database error", 500)
 		return
@@ -3448,7 +3453,7 @@ func (a *App) lodgingForm(w http.ResponseWriter, r *http.Request) {
 // block it produces is complete: an entry left blank is an entry deleted,
 // which is how a stale address gets removed.
 func (a *App) lodgingSave(w http.ResponseWriter, r *http.Request) {
-	rv, err := a.loadRide()
+	rv, err := a.loadMyRide(r)
 	if err != nil {
 		http.Error(w, "database error", 500)
 		return
@@ -3663,12 +3668,12 @@ func (a *App) postEditForm(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	post, err := a.ridePost(id)
+	post, err := a.ridePost(r, id)
 	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
-	rv, err := a.loadRide()
+	rv, err := a.loadMyRide(r)
 	if err != nil {
 		http.Error(w, "database error", 500)
 		return
@@ -3706,12 +3711,12 @@ func (a *App) postEditSave(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	post, err := a.ridePost(id)
+	post, err := a.ridePost(r, id)
 	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
-	rv, err := a.loadRide()
+	rv, err := a.loadMyRide(r)
 	if err != nil {
 		http.Error(w, "database error", 500)
 		return

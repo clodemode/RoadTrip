@@ -42,8 +42,8 @@ func (a *App) openTrip(slug string, at time.Time) error {
 // the trip is open, the start has no stamp and the position lies more than
 // startLeaveKm from the start, the start is stamped at the position's own time.
 // It says whether it stamped. Names and kilometres go to the bus, never a point.
-func (a *App) maybeDepart(lat, lng float64, at time.Time, src string) bool {
-	rv, err := a.loadRide()
+func (a *App) maybeDepart(slug string, lat, lng float64, at time.Time, src string) bool {
+	rv, err := a.loadRideSlug(slug)
 	if err != nil {
 		return false
 	}
@@ -68,7 +68,7 @@ func (a *App) maybeDepart(lat, lng float64, at time.Time, src string) bool {
 // sends no position. A person's explicit tap is its own cause. It opens the
 // trip too, so a trip never opened with a photo can still be set going.
 func (a *App) rideDepart(w http.ResponseWriter, r *http.Request) {
-	rv, err := a.loadRide()
+	rv, err := a.loadMyRide(r)
 	if err != nil || len(rv.Legs) == 0 {
 		http.Error(w, "no trip is active", http.StatusConflict)
 		return

@@ -97,9 +97,9 @@ func stopNavText(c Checkpoint, addr map[int]string) string {
 	return c.Name
 }
 
-// navAddresses is the active ride's private addresses by checkpoint ord, for
-// a request that may see them: the signed-in trip-keeper, and only on the
-// ride the site shows. Anyone else gets nil. An unreadable overlay also gives
+// navAddresses is the driver's own ride's (myRide) private addresses by
+// checkpoint ord, for a request that may see them: a signed-in person on that
+// ride. Anyone else gets nil. An unreadable overlay also gives
 // nil, so a stop reads as having no address; nothing of it is logged.
 func (a *App) navAddresses(r *http.Request) map[int]string {
 	if !a.isDriver(r) {
@@ -109,11 +109,11 @@ func (a *App) navAddresses(r *http.Request) map[int]string {
 	if err != nil {
 		return nil
 	}
-	rv, err := a.loadRide()
+	slug := a.myRide(r)
+	rv, err := a.loadRideSlug(slug)
 	if err != nil {
 		return nil
 	}
-	slug := a.activeSlug()
 	return a.placeAddresses(slug, rv.Legs, pd.forRide(slug, a.rideSlug).onPlan(rv.Legs).addressByOrd())
 }
 

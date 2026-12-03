@@ -60,11 +60,8 @@ type planState struct {
 	Raw     []byte     // the trip document, when HasFile
 }
 
-// loadPlan reads the active ride's plan: from its trip file when it has one,
+// loadPlanSlug reads a named ride's plan: from its trip file when it has one,
 // else from the store.
-func (a *App) loadPlan() (*planState, error) { return a.loadPlanSlug(a.activeSlug()) }
-
-// loadPlanSlug is loadPlan for a named ride (the trip card draws past trips too).
 func (a *App) loadPlanSlug(slug string) (*planState, error) {
 	ride, err := a.store.Ride(slug)
 	if err != nil {
@@ -330,7 +327,7 @@ func (a *App) planWaypoints(r *http.Request, slug string) []planWaypoint {
 	if err != nil {
 		return out
 	}
-	show := routingShown(legs, a.isDriver(r) && slug == a.activeSlug())
+	show := routingShown(legs, a.isDriver(r) && slug == a.myRide(r))
 	for _, l := range legs {
 		for _, rp := range l.RoutingPoints {
 			if show(rp) {
@@ -410,7 +407,7 @@ func (a *App) planSave(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, status, map[string]any{"status": "refused", "error": msg})
 	}
-	st, err := a.loadPlan()
+	st, err := a.loadPlanSlug(a.myRide(r))
 	if err != nil {
 		log.Printf("ERROR plan: %v", err)
 		refuse(http.StatusInternalServerError, planErrUnreadable, planRefusals[planErrUnreadable])
@@ -760,7 +757,8 @@ func (a *App) routingAdd(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "after, lat and lng are numbers", http.StatusBadRequest)
 		return
 	}
-	rp, err := a.store.AddRoutingPoint(a.activeSlug(), strings.TrimSpace(r.PostFormValue("leg")), after,
+	mine := a.myRide(r)
+	rp, err := a.store.AddRoutingPoint(mine, strings.TrimSpace(r.PostFormValue("leg")), after,
 		r.PostFormValue("name"), lat, lng)
 	switch {
 	case errors.Is(err, ErrRoutingRefused):
@@ -772,7 +770,7 @@ func (a *App) routingAdd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The count, never the place.
-	log.Printf("routing point: added to %s (after stop %d)", a.activeSlug(), rp.AfterOrd)
+	log.Printf("routing point: added to %s (after stop %d)", mine, rp.AfterOrd)
 	if wantsHTML(r) {
 		// Back to the page the form was on: the Ride page's Add a stop, or the driver screen.
 		http.Redirect(w, r, backTo(r, "/driver"), http.StatusSeeOther)
@@ -789,7 +787,8 @@ func (a *App) routingRemove(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no such routing point", http.StatusBadRequest)
 		return
 	}
-	err = a.store.RemoveRoutingPoint(a.activeSlug(), id)
+	mine := a.myRide(r)
+	err = a.store.RemoveRoutingPoint(mine, id)
 	switch {
 	case errors.Is(err, ErrRoutingRefused):
 		writeJSON(w, http.StatusConflict, map[string]any{"status": "refused", "error": err.Error()})
@@ -800,7 +799,7 @@ func (a *App) routingRemove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The count, never the place.
-	log.Printf("routing point: removed one from %s", a.activeSlug())
+	log.Printf("routing point: removed one from %s", mine)
 	if wantsHTML(r) {
 		http.Redirect(w, r, backTo(r, "/driver"), http.StatusSeeOther)
 		return

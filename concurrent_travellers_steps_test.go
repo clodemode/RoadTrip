@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -144,8 +146,8 @@ func initConcurrentTravellerScenarios(t *testing.T, sc *godog.ScenarioContext, w
 
 	newPost := func(who string) error {
 		title := "written by " + who
-		r := as(who, "POST", "/driver/post", url.Values{"kind": {"note"}, "title": {title}, "body": {"x"}})
-		if r.Code >= 400 {
+		r := postNote(t, w.app, w.users[who], "", "/driver/post", title)
+		if r.Code >= 400 || strings.Contains(r.Header().Get("Location"), "error=") {
 			return fmt.Errorf("%s's post answered %d: %s", who, r.Code, firstLine(r.Body.String()))
 		}
 		return nil
@@ -166,8 +168,7 @@ func initConcurrentTravellerScenarios(t *testing.T, sc *godog.ScenarioContext, w
 	sc.Step(`^the push token sends a new post$`, func() {
 		w.snapshotRides()
 		w.sent = "written by the push token"
-		w.rec = send(t, w.app, "POST", "/driver/post", testToken, "application/x-www-form-urlencoded",
-			[]byte(url.Values{"kind": {"note"}, "title": {w.sent}, "body": {"x"}}.Encode()))
+		w.rec = postNote(t, w.app, nil, testToken, "/driver/post", w.sent)
 	})
 	sc.Step(`^"([^"]*)" has no new post$`, func(name string) error {
 		if n := len(postsOn(name)); n != w.beforeBy[slugOf(name)] {
@@ -297,4 +298,31 @@ func initConcurrentTravellerScenarios(t *testing.T, sc *godog.ScenarioContext, w
 		}
 		return nil
 	})
+}
+
+// postNote sends a note post the way the post form does (multipart: the
+// handler refuses any other body), signed in with cookie c or, when c is nil
+// and token is set, with the push token.
+func postNote(t *testing.T, app *App, c *http.Cookie, token, target, title string) *httptest.ResponseRecorder {
+	t.Helper()
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	for k, v := range map[string]string{"kind": "note", "title": title, "body": "x"} {
+		if err := mw.WriteField(k, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := mw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("POST", target, &buf)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	if c != nil {
+		req.AddCookie(c)
+	} else if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	rec := httptest.NewRecorder()
+	app.routes().ServeHTTP(rec, req)
+	return rec
 }

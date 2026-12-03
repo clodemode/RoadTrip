@@ -72,7 +72,7 @@ func (a *App) draw() uint64 {
 // question, newest first, and also returned as ids: the search answer drops
 // them before Chester sees them (Kris, 2026-11-10: the same albums came back
 // on one trip as soon as they fell out of the six newest of the day).
-func (a *App) driveTracksQuestion(user string, now time.Time) driveAsk {
+func (a *App) driveTracksQuestion(user, slug string, now time.Time) driveAsk {
 	q := driveTracksQuestionIntro
 	d := driveAsk{avoid: map[int64]bool{}, artists: map[string]bool{}, seed: a.draw()}
 	d.angle = int(d.seed % uint64(len(driveAngles)))
@@ -85,7 +85,7 @@ func (a *App) driveTracksQuestion(user string, now time.Time) driveAsk {
 		avoid[id] = true
 		earlier = append(earlier, cleanLine(album, 120)+" by "+cleanLine(artist, 120))
 	}
-	typed, ride, picks := "", a.activeSlug(), 0
+	typed, ride, picks := "", slug, 0
 	if rows, err := a.store.ChesterQueriesOf(user); err == nil {
 		for _, r := range rows { // newest first
 			at, perr := time.Parse(time.RFC3339, r.AskedAt)

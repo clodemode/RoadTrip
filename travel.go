@@ -406,7 +406,7 @@ func todayPlan(bs []Booking, ride *Ride, now time.Time, priv map[string]privateB
 // next one first with how long until it. Signed in and on the ride: the
 // bookings say where the traveller will be and when.
 func (a *App) todayPage(w http.ResponseWriter, r *http.Request) {
-	rv, err := a.loadRide()
+	rv, err := a.loadMyRide(r)
 	if err != nil {
 		http.Error(w, "database error", 500)
 		return
