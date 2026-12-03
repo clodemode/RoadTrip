@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"time"
 )
 
@@ -21,6 +22,9 @@ const (
 	// trailSourcePin is a Drop Pin tap (drop_pin.go): the one trail point that
 	// is drawn on the map, as a dot.
 	trailSourcePin = "pin"
+	// trailSourceHUD is the driver screen's own fix (hud.go): private, read only
+	// to drop passed routing points, never part of the public trail.
+	trailSourceHUD = "hud"
 )
 
 // TrailPoint is one stored point of the car's trail.
@@ -85,16 +89,72 @@ func (a *App) dropTrailPoint(lat, lng float64, source string, now time.Time) boo
 		TZ: defaultTZ(rv.Legs, leg), Lat: pub.Lat, Lng: pub.Lng, Source: source}) == nil
 }
 
-// withTrail is the posts a track is drawn from, plus the trail points as bare
-// pinned posts: a leg, a time and a published point, nothing else. They are for
-// driven() alone; the map's pins and every list still read the real posts.
+// The driver screen's throttle: a new point only once this long has passed
+// AND the car is this far from the last one, so a parked or crawling car, or a
+// phone polling every few seconds, adds next to nothing.
+const (
+	hudTrailEvery = 2 * time.Minute
+	hudTrailKm    = 1.0
+)
+
+// dropHUDTrailPoint keeps the driver screen's own fix as a private trail point
+// (trailSourceHUD), throttled by hudTrailEvery and hudTrailKm against the last
+// one. Read only by withDriverTrail, to drop passed routing points.
+// Spec: todo-roadtrip-ride-page-passed-routing-point-reads-only-held-positions-so-a-drive-with-no-ask-play-or-post-never-drops-it.
+func (a *App) dropHUDTrailPoint(lat, lng float64, now time.Time) bool {
+	if last, err := a.store.LastTrailPoint(a.activeSlug(), trailSourceHUD); err != nil {
+		return false
+	} else if last != nil {
+		at, ok := parseUTC(last.OccurredAt)
+		if ok && now.Sub(at) < hudTrailEvery {
+			return false
+		}
+		if haversineKm(lat, lng, last.Lat, last.Lng) < hudTrailKm {
+			return false
+		}
+	}
+	return a.dropTrailPoint(lat, lng, trailSourceHUD, now)
+}
+
+// LastTrailPoint is a ride's newest trail point from one source, nil for none.
+func (s *Store) LastTrailPoint(rideSlug, source string) (*TrailPoint, error) {
+	var t TrailPoint
+	err := s.db.QueryRow(`SELECT id, ride_slug, leg_id, occurred_at, tz, lat, lng, source FROM trail_points
+	  WHERE ride_slug=? AND source=? ORDER BY occurred_at DESC, id DESC LIMIT 1`, rideSlug, source).
+		Scan(&t.ID, &t.RideSlug, &t.LegID, &t.OccurredAt, &t.TZ, &t.Lat, &t.Lng, &t.Source)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &t, nil
+}
+
+// withTrail is the posts a track is drawn from, plus the PUBLIC trail points as
+// bare pinned posts: a leg, a time and a published point, nothing else. They
+// are for driven() alone; the map's pins and every list still read the real
+// posts. The driver screen's own points are not among them (withDriverTrail).
 func (a *App) withTrail(rideSlug string, posts []Post) []Post {
+	return a.trailPosts(rideSlug, posts, false)
+}
+
+// withDriverTrail is withTrail plus the driver screen's private points: for
+// the trip-keeper's passed routing points only, never for a visitor's page.
+func (a *App) withDriverTrail(rideSlug string, posts []Post) []Post {
+	return a.trailPosts(rideSlug, posts, true)
+}
+
+func (a *App) trailPosts(rideSlug string, posts []Post, private bool) []Post {
 	pts, err := a.store.TrailPoints(rideSlug)
 	if err != nil || len(pts) == 0 {
 		return posts
 	}
 	out := append([]Post(nil), posts...)
 	for _, t := range pts {
+		if t.Source == trailSourceHUD && !private {
+			continue
+		}
 		la, ln := t.Lat, t.Lng
 		out = append(out, Post{LegID: t.LegID, OccurredAt: t.OccurredAt, TZ: t.TZ, PinLat: &la, PinLng: &ln, PinSource: "trail_" + t.Source})
 	}

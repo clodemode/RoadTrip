@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"regexp"
 	"strconv"
 	"strings"
@@ -64,6 +65,34 @@ func initStartCheckinScenarios(sc *godog.ScenarioContext, p *postWorld) *scWorld
 		}
 		if not != "" && has {
 			return fmt.Errorf("the form offers %q", what)
+		}
+		return nil
+	})
+	sc.Step(`^the form says a simulated car is running$`, func() error {
+		if !strings.Contains(p.body, `data-sim="1"`) {
+			return fmt.Errorf("the form is not marked data-sim")
+		}
+		return nil
+	})
+	sc.Step(`^the post form script asks the phone once Real GPS is chosen$`, func() error {
+		b, err := os.ReadFile("static/js/post.js")
+		if err != nil {
+			return err
+		}
+		src := string(b)
+		if !strings.Contains(src, `input[name="start_source"]`) || !strings.Contains(src, "simApplies(dataSim, startSource())") {
+			return fmt.Errorf("post.js never reads start_source")
+		}
+		if _, err := exec.LookPath("node"); err != nil {
+			p.t.Log("node is not installed here: simApplies was not run")
+			return nil
+		}
+		out, err := exec.Command("node", "-e", `const m=require('./static/js/post.js');console.log([m.simApplies('1','sim'),m.simApplies('1','gps'),m.simApplies(null,'sim')].join())`).CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("node: %v: %s", err, out)
+		}
+		if got := strings.TrimSpace(string(out)); got != "true,false,false" {
+			return fmt.Errorf("simApplies says %s", got)
 		}
 		return nil
 	})
@@ -149,6 +178,28 @@ func initStartCheckinScenarios(sc *godog.ScenarioContext, p *postWorld) *scWorld
 	sc.Step(`^a photo taken at (\d\d:\d\d) with its GPS 900 km from every stop$`, func(hm string) error {
 		p.photo = jpegGPSAt("2026:11:07 "+hm+":00", 50.0, stopsLng)
 		return nil
+	})
+	// Due south of the stop, on the line from A: the car has not reached it.
+	sc.Step(`^a photo taken at (\d\d:\d\d) with its GPS ([\d.]+) km short of ([BCD])$`, func(hm, km, which string) error {
+		d, err := strconv.ParseFloat(km, 64)
+		if err != nil {
+			return err
+		}
+		i := strings.Index("ABCD", which)
+		p.photo = jpegGPSAt("2026:11:07 "+hm+":00", p.cps[i].Lat-d/111.195, p.cps[i].Lng)
+		return nil
+	})
+	sc.Step(`^([BCD]) is a border crossing$`, func(which string) error {
+		if len(p.cps) == 0 {
+			if err := s.line(); err != nil {
+				return err
+			}
+		}
+		i := strings.Index("ABCD", which)
+		if _, err := p.sim.app.store.db.Exec(`UPDATE checkpoints SET label=? WHERE id=?`, labelBorderCrossing, p.cps[i].ID); err != nil {
+			return err
+		}
+		return s.reload(len(p.cps))
 	})
 	sc.Step(`^a photo with no GPS of its own$`, func() error { p.photo = jpegTaken(""); return nil })
 	sc.Step(`^the phone reports a position at B$`, func() error { s.phone = true; return nil })

@@ -88,7 +88,7 @@ type hudView struct {
 	// or Apple link above, by the maps app the signed-in user chose (maps.go).
 	NavHref string `json:"nav_href,omitempty"`
 	// CheckInID and CheckInName are the open stop the phone is within
-	// checkinRadiusKm of, once the drive has started and the phone has sent a
+	// checkinRadiusFor of, once the drive has started and the phone has sent a
 	// position: the stop row's Check in goes to that stop's post form. Absent
 	// when the phone is not at a stop, or has said nothing.
 	CheckInID   int64  `json:"check_in_id,omitempty"`
@@ -208,19 +208,29 @@ func buildHUDFor(ride *Ride, legs []Leg, now time.Time, lat, lng *float64, movin
 			alongs[i] = a
 		}
 	}
-	// Without a fix, the furthest arrival on this leg stands in for "where we are".
-	haveBase := onLine
+	// Without a fix, the furthest arrival on this leg stands in for "where we
+	// are" only to pick the next stop. It is not where the car is, so the miles
+	// left say where they are measured from and nothing live is drawn from them.
+	var baseName string
 	if !onLine && !offRoute && haveLine {
 		for i, c := range cps {
 			if c.ArrivedAt != "" && alongs[i] >= posAlong {
-				posAlong, haveBase = alongs[i], true
+				posAlong, baseName = alongs[i], c.Name
 			}
 		}
 	}
-	if haveLine && haveBase {
+	// The base still decides which routing points are passed: an arrival is
+	// a place the car has been.
+	haveBase := onLine || baseName != ""
+	if haveLine && onLine {
 		h.HaveMiles = true
 		h.MilesDoneN, h.MilesLeftN = posAlong*kmToMi, math.Max(0, (totalKm-posAlong)*kmToMi)
 		h.MilesDone, h.MilesLeft = hudMiles(h.MilesDoneN), hudMiles(h.MilesLeftN)
+	} else if haveLine && baseName != "" {
+		// MilesLeftN is the figure behind the words; HaveMiles stays false, so
+		// nothing that needs a live figure (ETA, MELT miles_left) reads it.
+		h.MilesLeftN = math.Max(0, (totalKm-posAlong)*kmToMi)
+		h.MilesLeft = hudMiles(h.MilesLeftN) + " from " + baseName
 	} else if leg.EstMiles > 0 {
 		h.MilesLeft = hudMiles(leg.EstMiles) + " planned"
 	}
@@ -273,7 +283,7 @@ func buildHUDFor(ride *Ride, legs []Leg, now time.Time, lat, lng *float64, movin
 			if c.ID == startID || c.ArrivedAt != "" || c.SkippedAt != "" {
 				continue
 			}
-			if km := haversineKm(*lat, *lng, c.Lat, c.Lng); km <= checkinRadiusKm && km < best {
+			if km := haversineKm(*lat, *lng, c.Lat, c.Lng); km <= checkinRadiusFor(c) && km < best {
 				best, h.CheckInID, h.CheckInName = km, c.ID, c.Name
 			}
 		}
@@ -289,7 +299,7 @@ func buildHUDFor(ride *Ride, legs []Leg, now time.Time, lat, lng *float64, movin
 	if nextIdx >= 0 {
 		c := cps[nextIdx]
 		h.HasNext, h.NextName = true, c.Name
-		if haveLine && haveBase {
+		if haveLine && onLine {
 			h.NextMiles = hudMiles((alongs[nextIdx] - posAlong) * kmToMi)
 		}
 		// A private place is a snapped cell: its links go to its address when
@@ -407,7 +417,9 @@ func (a *App) driverHome(w http.ResponseWriter, r *http.Request) {
 }
 
 // hudJSON is the live HUD: position-aware, with the hazard chips of the leg.
-// The position is used for this answer and is neither stored nor logged.
+// The position is used for this answer and is never logged. A real, moving
+// phone fix in Trip mode is also kept as a private trail point, throttled
+// (dropHUDTrailPoint), only to drop passed routing points.
 func (a *App) hudJSON(w http.ResponseWriter, r *http.Request) {
 	lat, lng := parseFix(r)
 	// No position from the browser and a simulated drive running for this
@@ -447,6 +459,11 @@ func (a *App) hudJSON(w http.ResponseWriter, r *http.Request) {
 			if _, err := a.store.RecordETA(a.activeSlug(), h.etaCP, a.userOf(r), now, h.etaAt, "plan"); err != nil {
 				log.Printf("eta ledger: %v", err)
 			}
+		}
+		// A real phone fix, moving, on the plan: kept privately (throttled) so
+		// a routing point the car drove past drops out of Navigate.
+		if mode == modeTrip && lat != nil && lng != nil && !simUsed && moving && h.Source == "position" {
+			a.dropHUDTrailPoint(*lat, *lng, now)
 		}
 	}
 	if a.tracks != nil {
