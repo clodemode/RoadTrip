@@ -114,7 +114,7 @@ test('startedBody is the resume body plus title, year and the start number, and 
 // and sends no position.
 test('a play with the player position switch off asks the phone for nothing', async () => {
   const { createRequire } = await import('node:module');
-  const { fixFor } = createRequire(import.meta.url)('./player.js');
+  const { fixFor } = createRequire(import.meta.url)('../static/js/player.js');
   let asked = 0;
   const geo = { getCurrentPosition(ok) { asked++; ok({ coords: { latitude: 44.23456, longitude: -76.48123 } }); } };
   const off = await new Promise((res) => fixFor(false, geo, res));
