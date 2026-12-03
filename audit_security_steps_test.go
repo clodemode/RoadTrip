@@ -94,6 +94,24 @@ func initAuditSecurityScenarios(t *testing.T, sc *godog.ScenarioContext) *auditW
 		}
 		return nil
 	})
+	sc.Step(`^the second ride has bob's post$`, func() error {
+		ps, err := w.app.store.Posts(w.second, 0)
+		if err != nil {
+			return err
+		}
+		for _, p := range ps {
+			if p.Title == w.sent {
+				return nil
+			}
+		}
+		return fmt.Errorf("the second ride does not hold %q (answer %d: %s)", w.sent, w.rec.Code, firstLine(w.rec.Body.String()))
+	})
+	sc.Step(`^the second ride has Chester preferences$`, func() error {
+		if _, ok := w.app.store.Meta(metaPrefsKey(w.second)); !ok {
+			return fmt.Errorf("the second ride has no preferences (answer %d)", w.rec.Code)
+		}
+		return nil
+	})
 	sc.Step(`^a post on the second ride$`, func() error { return w.makePost(w.second) })
 	sc.Step(`^a post on the ride the site shows$`, func() error { return w.makePost(w.app.activeSlug()) })
 	sc.Step(`^ann sends "([^"]*)" to that post's "([^"]*)"$`, func(method, action string) error {
