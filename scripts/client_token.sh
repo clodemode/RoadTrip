@@ -7,8 +7,10 @@
 # forge  makes a secret (32 random bytes, as 64 hex characters), stores it in
 #        the login Keychain as a generic password (service
 #        roadtrip-client-token, account <label>), and prints ONLY its SHA-256
-#        hash: paste that into /driver/tokens, signed in as an admin. It
-#        refuses to replace an existing item unless --force.
+#        hash: paste that into /driver/tokens, signed in as an admin, and
+#        choose its scope there (none: every keeper route; backup: the
+#        /driver/backup/ routes only). It refuses to replace an existing
+#        item unless --force.
 # hash   reprints the hash of the secret already in the Keychain.
 #
 # The secret is never printed, never written to a file and never put on a

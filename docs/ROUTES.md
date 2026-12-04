@@ -57,6 +57,10 @@ files it renders with.
 | `POST /driver/ride/{slug}/visibility` | mark a ride `visibility=public` or `private` (form or JSON); a private ride is seen only by a signed-in user who may ride it; an admin or the push token |
 | `POST /driver/ride/{slug}/delete` | delete a ride nothing has happened on (rows, trip file, private block); 409 for the active ride, an embedded ride, or one with an arrival, post or photo; an admin or the push token |
 | `GET /driver/rides.json` | every ride, its row counts, and which one is showing; an admin or the push token |
+| `GET /driver/backup/fingerprint` | a cheap fingerprint of the data directory, with table, row, file and byte counts; an admin, the push token or a client token, a backup-scoped one included (see [Backup](OPERATIONS.md#backup)) |
+| `POST /driver/backup/capture` | take a capture: the manifest of every file with its size and sha256, the database as SQLite's own copy, held for 2 hours; same gate |
+| `GET /driver/backup/capture/{id}/blob/{sha256}` | one file of a capture by its hash; 409 when it changed since the manifest, 404 for an unknown, released or expired capture or a hash it does not hold; same gate |
+| `POST /driver/backup/capture/{id}/release` | free a capture and its database copy; 404 after; same gate |
 | `POST /driver/plan` | save a plan selection or start date |
 | `POST /driver/routing` | add a routing point for the navigation link |
 | `POST /driver/freelance/mode`, `…/dest`, `…/picks` | the free-drive mode: no plan, an optional destination |
@@ -75,7 +79,7 @@ files it renders with.
 |---|---|
 | `GET /driver/users`, `POST /driver/users` | list and create users |
 | `POST /driver/users/{name}/reset`, `…/disable`, `…/enable`, `…/rides` | reset a password, disable or enable a user, assign rides |
-| `GET /driver/tokens`, `POST /driver/tokens` | list client tokens; register one by its hash (label, hash, optional trip, days) |
+| `GET /driver/tokens`, `POST /driver/tokens` | list client tokens; register one by its hash (label, hash, optional trip, scope, days) |
 | `POST /driver/tokens/{label}/revoke` | revoke a client token, for good |
 
 Neither the push token nor a client token opens these routes. See

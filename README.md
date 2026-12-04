@@ -184,9 +184,13 @@ create the DNS record it asks for, then set
 again. Every other address then redirects to that one.
 
 **Backups.** Everything is on the volume. Fly keeps daily snapshots of a
-volume for a few days (`fly volumes snapshots list <volume-id>`); for a
-copy of your own, fetch `/data/roadtrip.sqlite3`, `/data/users.json`,
-`/data/trips/` and `/data/media/` with `fly ssh sftp`.
+volume for a few days (`fly volumes snapshots list <volume-id>`). For a
+copy of your own, the site hands one over itself: a fingerprint, a capture
+whose manifest lists every file with its sha256 and the database as SQLite's
+own consistent copy, and each file by its hash, to an admin, the push token
+or a client token scoped `backup`. See
+[Backup](docs/OPERATIONS.md#backup). Do not copy `roadtrip.sqlite3` by hand
+while the site runs: its WAL holds the newest writes.
 
 **The container runs as root.** The image is `scratch` plus the one binary,
 with no `USER` line. It also carries a one-line root entry in `/etc/passwd`

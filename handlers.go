@@ -218,6 +218,12 @@ func (a *App) routes() http.Handler {
 	mux.Handle("POST /driver/users/{name}/rides", a.requireAdmin(a.usersRides))
 	// Client tokens (tokens.go): an admin session only. No token, the fixed
 	// one included, may list, register or revoke a token.
+	// Backup (backup.go): the keeper's gate, which a backup-scoped client
+	// token passes here and nowhere else.
+	mux.Handle("GET /driver/backup/fingerprint", a.requireKeeper(a.backupFingerprint))
+	mux.Handle("POST /driver/backup/capture", a.requireKeeper(a.backupCaptureTake))
+	mux.Handle("GET /driver/backup/capture/{id}/blob/{sha256}", a.requireKeeper(a.backupBlob))
+	mux.Handle("POST /driver/backup/capture/{id}/release", a.requireKeeper(a.backupRelease))
 	mux.Handle("GET /driver/tokens", a.requireAdmin(a.tokensPage))
 	mux.Handle("POST /driver/tokens", a.requireAdmin(a.tokensRegister))
 	mux.Handle("POST /driver/tokens/{label}/revoke", a.requireAdmin(a.tokensRevoke))
@@ -406,7 +412,8 @@ func (s *statusRecorder) Unwrap() http.ResponseWriter { return s.ResponseWriter 
 // logRequests prints one line per request once it is answered: method, path,
 // status and milliseconds, and the client's label for a client token or
 // token=refused for a bearer value nothing matched (tokens.go). The path only,
-// never the query, and never a token or its hash.
+// never the query, never a token or its hash, and never a backup blob's hash
+// (logPath).
 func logRequests(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/healthz" {
@@ -420,7 +427,7 @@ func logRequests(h http.Handler) http.Handler {
 		if sr.status == 0 {
 			sr.status = http.StatusOK
 		}
-		log.Printf("%s %s %d %dms%s", r.Method, r.URL.Path, sr.status, time.Since(began).Milliseconds(), note.suffix())
+		log.Printf("%s %s %d %dms%s", r.Method, logPath(r.URL.Path), sr.status, time.Since(began).Milliseconds(), note.suffix())
 	})
 }
 
