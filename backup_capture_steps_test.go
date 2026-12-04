@@ -28,7 +28,7 @@ import (
 type backupWorld struct {
 	captures []backupManifest // every capture taken, oldest first
 	fp, fp2  string           // the fingerprint as read, and as read again
-	photo    string           // the invented photo, relative to the data dir
+	copies   map[string]int   // capture id -> copies seen in tmp when it was taken
 }
 
 func sha256Hex(b []byte) string {
@@ -39,7 +39,7 @@ func sha256Hex(b []byte) string {
 func initBackupCaptureScenarios(t *testing.T, sc *godog.ScenarioContext, w *auditWorld, tw *tokenWorld) {
 	bw := &backupWorld{}
 	sc.Before(func(ctx context.Context, _ *godog.Scenario) (context.Context, error) {
-		*bw = backupWorld{}
+		*bw = backupWorld{copies: map[string]int{}}
 		return ctx, nil
 	})
 
@@ -75,6 +75,34 @@ func initBackupCaptureScenarios(t *testing.T, sc *godog.ScenarioContext, w *audi
 		}
 		return m, nil
 	}
+	last := func() backupManifest { return bw.captures[len(bw.captures)-1] }
+	// copiesOf is every file a capture holds in tmp beside its database copy,
+	// by name, each checked to hold the bytes its name is the sha256 of.
+	copiesOf := func(id string) (map[string]bool, error) {
+		out := map[string]bool{}
+		dir := filepath.Join(w.app.dataDir, "tmp", "backup-"+id)
+		ents, err := os.ReadDir(dir)
+		if os.IsNotExist(err) {
+			return out, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range ents {
+			if e.Name() == backupDBName {
+				continue
+			}
+			b, err := os.ReadFile(filepath.Join(dir, e.Name()))
+			if err != nil {
+				return nil, err
+			}
+			if sha256Hex(b) != e.Name() {
+				return nil, fmt.Errorf("the copy %s holds bytes of another hash", e.Name())
+			}
+			out[e.Name()] = true
+		}
+		return out, nil
+	}
 	takeCapture := func(who string) error {
 		w.rec = as(who)("POST", "/driver/backup/capture")
 		m, err := readManifest(w.rec)
@@ -82,9 +110,37 @@ func initBackupCaptureScenarios(t *testing.T, sc *godog.ScenarioContext, w *audi
 			return err
 		}
 		bw.captures = append(bw.captures, m)
+		c, err := copiesOf(m.Capture)
+		if err != nil {
+			return err
+		}
+		bw.copies[m.Capture] = len(c)
 		return nil
 	}
-	last := func() backupManifest { return bw.captures[len(bw.captures)-1] }
+	isPhoto := func(rel string) bool {
+		return strings.HasPrefix(rel, "media/") || strings.HasPrefix(rel, "photo-holding/")
+	}
+	listed := func(rel string) (backupFile, error) {
+		for _, f := range last().Files {
+			if f.Path == rel {
+				return f, nil
+			}
+		}
+		return backupFile{}, fmt.Errorf("the manifest does not list %s", rel)
+	}
+	copiesGone := func(m backupManifest) error {
+		if bw.copies[m.Capture] == 0 {
+			return fmt.Errorf("capture %s held no copies when it was taken, so this proves nothing", m.Capture)
+		}
+		left, err := filepath.Glob(filepath.Join(w.app.dataDir, "tmp", "*"+m.Capture+"*"))
+		if err != nil {
+			return err
+		}
+		if len(left) > 0 {
+			return fmt.Errorf("capture %s still holds %v", m.Capture, left)
+		}
+		return nil
+	}
 	blobURL := func(id, sha string) string { return "/driver/backup/capture/" + id + "/blob/" + sha }
 	releaseURL := func(id string) string { return "/driver/backup/capture/" + id + "/release" }
 	readFingerprint := func(who string) (string, error) {
@@ -186,9 +242,8 @@ func initBackupCaptureScenarios(t *testing.T, sc *godog.ScenarioContext, w *audi
 	}
 
 	sc.Step(`^the data directory holds invented media, a trip file and the side files$`, func() error {
-		bw.photo = "media/ab/abcdef-invented.jpg"
 		for rel, body := range map[string]string{
-			bw.photo:                       "invented photo bytes",
+			"media/ab/abcdef-invented.jpg": "invented photo bytes",
 			"media/cd/cdef01-invented.jpg": "another invented photo",
 			"trips/sample-loop.geojson":    `{"type":"FeatureCollection","synthetic":true,"features":[]}`,
 			"private.json":                 `{"note":"invented"}`,
@@ -201,6 +256,8 @@ func initBackupCaptureScenarios(t *testing.T, sc *godog.ScenarioContext, w *audi
 				return err
 			}
 		}
+		// the users kept in a file, as on the volume, written by the store
+		w.app.auth.users.path = filepath.Join(w.app.dataDir, usersFile)
 		if err := w.app.auth.users.setRides("ann", []string{w.app.activeSlug()}); err != nil {
 			return err
 		}
@@ -476,19 +533,6 @@ func initBackupCaptureScenarios(t *testing.T, sc *godog.ScenarioContext, w *audi
 		}
 		return nil
 	})
-	sc.Step(`^the invented photo is rewritten with other bytes$`, func() error {
-		return writeFile(bw.photo, []byte("other invented bytes, longer than before"))
-	})
-	sc.Step(`^the fixed push token fetches the invented photo's blob from that capture$`, func() error {
-		m := last()
-		for _, f := range m.Files {
-			if f.Path == bw.photo {
-				w.rec = as("the fixed push token")("GET", blobURL(m.Capture, f.SHA256))
-				return nil
-			}
-		}
-		return fmt.Errorf("the manifest does not list %s", bw.photo)
-	})
 	sc.Step(`^the fixed push token fetches a blob that capture does not hold$`, func() {
 		w.rec = as("the fixed push token")("GET", blobURL(last().Capture, sha256Hex([]byte("held by nobody"))))
 	})
@@ -560,6 +604,110 @@ func initBackupCaptureScenarios(t *testing.T, sc *godog.ScenarioContext, w *audi
 		}
 		if len(left) != 2 {
 			return fmt.Errorf("%d database copies are left: %v", len(left), left)
+		}
+		return nil
+	})
+	sc.Step(`^the capture holds its own copy of every file it lists outside media and photo-holding, and of nothing else$`, func() error {
+		m := last()
+		got, err := copiesOf(m.Capture)
+		if err != nil {
+			return err
+		}
+		want := map[string]bool{}
+		for _, f := range m.Files {
+			if f.Path != backupDBName && !isPhoto(f.Path) {
+				want[f.SHA256] = true
+			}
+		}
+		if len(want) < 4 || fmt.Sprint(got) != fmt.Sprint(want) {
+			return fmt.Errorf("the capture holds copies %v, it lists side files %v", got, want)
+		}
+		return nil
+	})
+	sc.Step(`^"([^"]*)" has taken a capture$`, takeCapture)
+	sc.Step(`^(\d+) minutes pass for the tokens$`, func(n int) {
+		w.app.auth.tokens.now = func() time.Time { return time.Now().Add(time.Duration(n) * time.Minute) }
+	})
+	sc.Step(`^(the fixed push token|"[^"]*") fetches the blob of "([^"]*)" from that capture$`, func(who, rel string) error {
+		f, err := listed(rel)
+		if err != nil {
+			return err
+		}
+		w.rec = as(strings.Trim(who, `"`))("GET", blobURL(last().Capture, f.SHA256))
+		return nil
+	})
+	sc.Step(`^the bytes served are the ones the manifest lists for "([^"]*)"$`, func(rel string) error {
+		f, err := listed(rel)
+		if err != nil {
+			return err
+		}
+		if got := sha256Hex(w.rec.Body.Bytes()); got != f.SHA256 || int64(w.rec.Body.Len()) != f.Bytes {
+			return fmt.Errorf("%s served %d bytes of hash %s, listed %d of %s", rel, w.rec.Body.Len(), got, f.Bytes, f.SHA256)
+		}
+		return nil
+	})
+	sc.Step(`^"([^"]*)" on disk is no longer those bytes$`, func(rel string) error {
+		f, err := listed(rel)
+		if err != nil {
+			return err
+		}
+		b, err := os.ReadFile(filepath.Join(w.app.dataDir, filepath.FromSlash(rel)))
+		if err != nil {
+			return err
+		}
+		if sha256Hex(b) == f.SHA256 {
+			return fmt.Errorf("%s on disk still has the hash listed, so this proves nothing", rel)
+		}
+		return nil
+	})
+	sc.Step(`^"([^"]*)" is rewritten with one byte more$`, func(rel string) error {
+		p := filepath.Join(w.app.dataDir, filepath.FromSlash(rel))
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		return writeFile(rel, append(b, '\n'))
+	})
+	sc.Step(`^"([^"]*)" is removed$`, func(rel string) error {
+		return os.Remove(filepath.Join(w.app.dataDir, filepath.FromSlash(rel)))
+	})
+	sc.Step(`^a side file of (\d+) MB lands at "([^"]*)"$`, func(mb int, rel string) error {
+		return writeFile(rel, []byte(strings.Repeat("invented ", mb<<20/9+1)))
+	})
+	sc.Step(`^the manifest lists "([^"]*)"$`, func(rel string) error {
+		_, err := listed(rel)
+		return err
+	})
+	sc.Step(`^the capture holds no copy of "([^"]*)"$`, func(rel string) error {
+		f, err := listed(rel)
+		if err != nil {
+			return err
+		}
+		got, err := copiesOf(last().Capture)
+		if err != nil {
+			return err
+		}
+		if len(got) == 0 {
+			return fmt.Errorf("the capture holds no copies at all, so this proves nothing")
+		}
+		if got[f.SHA256] {
+			return fmt.Errorf("the capture holds a copy of %s", rel)
+		}
+		return nil
+	})
+	sc.Step(`^that capture's copies are gone$`, func() error { return copiesGone(last()) })
+	sc.Step(`^the first capture's copies are gone and the other two keep theirs$`, func() error {
+		if err := copiesGone(bw.captures[0]); err != nil {
+			return err
+		}
+		for _, m := range bw.captures[1:] {
+			got, err := copiesOf(m.Capture)
+			if err != nil {
+				return err
+			}
+			if len(got) == 0 || len(got) != bw.copies[m.Capture] {
+				return fmt.Errorf("capture %s holds %d copies, %d when it was taken", m.Capture, len(got), bw.copies[m.Capture])
+			}
 		}
 		return nil
 	})

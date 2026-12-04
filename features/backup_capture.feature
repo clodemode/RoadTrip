@@ -3,9 +3,13 @@ Feature: The site hands a machine a proven copy of its whole data directory
   A backup client asks for a cheap fingerprint of the data directory and,
   when it has changed, for a capture: a manifest of every file under the
   data directory with its size and sha256, the database as a consistent copy
-  SQLite made itself, and each file served by its hash. The client re-hashes
-  what it is given, so a file that changed after the manifest was built is a
-  409, never other bytes. A capture is held for a bounded time and count. A
+  SQLite made itself, and each file served by its hash. Every file outside
+  media/ and photo-holding/ is copied when the capture is taken and served
+  from that copy, so the site rewriting it later, even to stamp the capturing
+  client's own token, changes nothing the client is given. A photo is served
+  from the live file and hashed again, so one that changed after the manifest
+  was built is a 409, never other bytes. A capture is held for a bounded time
+  and count, and its copies go with it. A
   client token can be scoped to backup: then it opens the four backup routes
   and nothing else. Every trip, file and client here is invented.
 
@@ -105,10 +109,61 @@ Feature: The site hands a machine a proven copy of its whole data directory
       | an unknown token       | GET    | /driver/backup/fingerprint | 302 |
       | an unknown token       | POST   | /driver/backup/capture  | 401  |
 
-  Scenario: A file that changed after the manifest was built answers 409
+  Scenario: A capture holds its own copy of every file outside media and photo-holding
+    When the fixed push token takes a capture
+    Then the capture holds its own copy of every file it lists outside media and photo-holding, and of nothing else
+
+  Scenario: A client whose use is stamped between the manifest and the blob still gets tokens.json as captured
+    Given kris has registered client "laptop-a"
+    And "laptop-a" has taken a capture
+    When 2 minutes pass for the tokens
+    And "laptop-a" fetches the blob of "tokens.json" from that capture
+    Then the site answers 200
+    And the bytes served are the ones the manifest lists for "tokens.json"
+    And "tokens.json" on disk is no longer those bytes
+
+  Scenario Outline: A side file the site rewrites after the manifest is served as it was at capture time
     Given the fixed push token has taken a capture
-    When the invented photo is rewritten with other bytes
-    And the fixed push token fetches the invented photo's blob from that capture
+    When "<file>" is rewritten with one byte more
+    And the fixed push token fetches the blob of "<file>" from that capture
+    Then the site answers 200
+    And the bytes served are the ones the manifest lists for "<file>"
+    And "<file>" on disk is no longer those bytes
+
+    Examples:
+      | file                      |
+      | users.json                |
+      | private.json              |
+      | trips/sample-loop.geojson |
+      | melt/roadtrip.jsonl       |
+
+  Scenario Outline: A photo that changed after the manifest was built still answers 409
+    Given the fixed push token has taken a capture
+    When "<file>" is rewritten with one byte more
+    And the fixed push token fetches the blob of "<file>" from that capture
+    Then the site answers 409
+
+    Examples:
+      | file                         |
+      | media/ab/abcdef-invented.jpg |
+      | photo-holding/7/held.jpg     |
+
+  Scenario: A photo removed after the manifest was built answers 409
+    Given the fixed push token has taken a capture
+    When "media/ab/abcdef-invented.jpg" is removed
+    And the fixed push token fetches the blob of "media/ab/abcdef-invented.jpg" from that capture
+    Then the site answers 409
+
+  Scenario: A side file over 8 MB is not copied: it is served from the live file and answers 409 once it changes
+    Given a side file of 9 MB lands at "notes/oversized-invented.bin"
+    When the fixed push token takes a capture
+    Then the manifest lists "notes/oversized-invented.bin"
+    And the capture holds no copy of "notes/oversized-invented.bin"
+    When the fixed push token fetches the blob of "notes/oversized-invented.bin" from that capture
+    Then the site answers 200
+    And the bytes served are the ones the manifest lists for "notes/oversized-invented.bin"
+    When "notes/oversized-invented.bin" is rewritten with one byte more
+    And the fixed push token fetches the blob of "notes/oversized-invented.bin" from that capture
     Then the site answers 409
 
   Scenario: A hash the capture does not hold, and a capture nobody took, answer 404
@@ -123,6 +178,7 @@ Feature: The site hands a machine a proven copy of its whole data directory
     When the fixed push token releases that capture
     Then the site answers 200 and says it is released
     And that capture's database copy is gone
+    And that capture's copies are gone
     And fetching any blob of that capture answers 404
     And releasing that capture again answers 404
 
@@ -131,12 +187,14 @@ Feature: The site hands a machine a proven copy of its whole data directory
     When 3 hours pass for the captures
     Then fetching any blob of that capture answers 404
     And releasing that capture again answers 404
+    And that capture's copies are gone
 
   Scenario: A third capture drops the oldest
     Given the fixed push token has taken 3 captures
     Then the first capture answers 404
     And the second and third captures still serve their database copies
     And only two database copies are left
+    And the first capture's copies are gone and the other two keep theirs
 
   Scenario: A tokens file written before scopes loads, its tokens unscoped
     Given a tokens file from before scopes holds client "old-laptop"
