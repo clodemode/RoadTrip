@@ -69,10 +69,12 @@ type App struct {
 	photoUndoFor time.Duration
 	store        *Store
 	auth         *Auth
-	tmpl         *template.Template
-	dataDir      string
-	mediaDir     string
-	rideSlug     string
+	// backups holds the backup captures not yet released (backup.go).
+	backups  *backupKeeper
+	tmpl     *template.Template
+	dataDir  string
+	mediaDir string
+	rideSlug string
 	// assetV busts the static cache on deploy. Static assets are served with a
 	// long max-age, so without a version in the URL a redeploy would leave
 	// browsers running the previous build's JS and CSS against the new HTML.

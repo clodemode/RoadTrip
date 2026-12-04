@@ -60,7 +60,7 @@ func invTripDoc(name, start string) []byte {
 	return doc
 }
 
-func initClientTokenScenarios(t *testing.T, sc *godog.ScenarioContext, w *auditWorld) {
+func initClientTokenScenarios(t *testing.T, sc *godog.ScenarioContext, w *auditWorld) *tokenWorld {
 	tw := &tokenWorld{}
 	sc.Before(func(ctx context.Context, _ *godog.Scenario) (context.Context, error) {
 		*tw = tokenWorld{secrets: map[string]string{}}
@@ -306,4 +306,5 @@ func initClientTokenScenarios(t *testing.T, sc *godog.ScenarioContext, w *auditW
 		tw.oldPush = string(w.app.auth.pushToken)
 		w.app.auth.pushToken = nil
 	})
+	return tw
 }
