@@ -73,6 +73,7 @@ func TestFeatures(t *testing.T) {
 				initStackedSetupScenarios(t, sc)
 				aw := initAuditSecurityScenarios(t, sc)
 				initConcurrentTravellerScenarios(t, sc, aw)
+				initClientTokenScenarios(t, sc, aw)
 				initTimeFlowScenarios(t, sc)
 				initNavigableScenarios(t, sc)
 				initSocialCardScenarios(t, sc)

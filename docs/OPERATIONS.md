@@ -16,11 +16,11 @@ and by the image build); on Fly the secrets are Fly secrets and the rest is
 | variable | purpose |
 |---|---|
 | `PORT` | the port the server listens on; default `8080` |
-| `DATA_DIR` | default `/data`; holds `roadtrip.sqlite3`, `users.json`, `media/`, `tmp/` (upload spill, swept at start), the optional `private.json`, the optional `profiles.json` and the trip files in `trips/`. This directory is the whole of an instance's state: back it up |
+| `DATA_DIR` | default `/data`; holds `roadtrip.sqlite3`, `users.json`, `media/`, `tmp/` (upload spill, swept at start), the optional `private.json`, the optional `profiles.json`, the optional `tokens.json` (client tokens, by hash) and the trip files in `trips/`. This directory is the whole of an instance's state: back it up |
 | `ADMIN_USERNAME` | the first user's name, `admin` when unset; read only when `ADMIN_PASSWORD_HASH` creates that user |
 | `ADMIN_PASSWORD_HASH` | a bcrypt hash (print one with the `-hash` flag); used once, to create the first user, an admin named by `ADMIN_USERNAME`, when `$DATA_DIR/users.json` does not exist. After that the users file is the source of truth. No users ⇒ the site is read-only |
 | `SESSION_KEY` | HMAC key for session cookies; unset ⇒ random per start (everyone signs in again after a restart) |
-| `PUSH_TOKEN` | fixed bearer token accepted wherever the session is; unset ⇒ the header path does not exist. See [Pushing with the token](#pushing-with-the-token) |
+| `PUSH_TOKEN` | fixed bearer token accepted wherever the session is; unset ⇒ only registered [client tokens](#client-tokens) are accepted in the header. See [Pushing with the token](#pushing-with-the-token) |
 | `COOKIE_SECURE` | default `1`; set `0` only for a plain-HTTP local run, or the session cookie never comes back |
 | `SITE_URL` | the canonical origin, e.g. `https://trip.example.com`; unset (the local default) ⇒ no redirect and no canonical/og tags. **The `fly.toml` in this repository sets it to the maintainers' site: change it before you deploy, or every request is redirected there** |
 | `SITE_VISIBILITY` | `public` (default in code) or `private`; **private puts the whole site behind sign-in** (see [While the site is private](#while-the-site-is-private)) |
@@ -154,8 +154,8 @@ Authorization: Bearer $PUSH_TOKEN
 exactly what a signed-in browser opens — every `/driver` route, and
 `/route.geojson` while the site is private — and it is not a second auth path
 to get wrong, because it is not a second gate. The comparison is
-`subtle.ConstantTimeCompare`; an unset `PUSH_TOKEN` disables the header
-entirely rather than matching an empty one. Boot logs `push token: set` or
+`subtle.ConstantTimeCompare`; an unset `PUSH_TOKEN` never matches an empty
+header, and leaves the header to the [client tokens](#client-tokens) alone. Boot logs `push token: set` or
 `push token: unset`, never the value.
 
 It exists because signing in puts the plaintext password on the wire and leaves
@@ -204,6 +204,51 @@ curl -s -H "$H" $S/route.geojson | jq '.features[] | select(.properties.kind=="c
   | {id, order, name, arrived_at, precision}'
 ```
 
+## Client tokens
+
+The fixed `PUSH_TOKEN` is one secret: a new machine can only copy it, nothing
+says which machine made a call, and revoking it means rotating it everywhere.
+A **client token** is a machine's own. The client forges its secret and keeps
+it; the server is given only its SHA-256 and stores only that, in
+`$DATA_DIR/tokens.json` beside `users.json` (written atomically, mode 0600,
+re-read when it changes, never in the repo or the image).
+
+1. **Forge** on the client (macOS): `scripts/client_token.sh forge <label>`
+   makes 32 random bytes as 64 hex characters, stores them in the login
+   Keychain as a generic password (service `roadtrip-client-token`, account
+   `<label>`) and prints **only** the hash. `hash <label>` prints it again; it
+   refuses to replace an existing item without `--force`. The hash is
+   `sha256` of the 64-character secret text, no newline. On another system,
+   any 32 random bytes as hex and `printf %s "$secret" | shasum -a 256` do.
+2. **Register** on `/driver/tokens`, signed in as an admin: the label (the
+   client's name: `a-z`, `0-9`, `.`, `_`, `-`), the hash (exactly 64
+   lowercase hex characters), an optional trip, and days until it expires
+   (default 30, at most 90). A duplicate label or hash, an unknown trip or any
+   other bad field is a 400 and nothing is stored. The page lists each token
+   by label with its trip, created, expires, last used and state, and has
+   Revoke. It never shows or takes a secret.
+3. **Use** it as the push token is used:
+   ```bash
+   S=https://your-site.example
+   curl -s -H "Authorization: Bearer $(security find-generic-password -s roadtrip-client-token -a <label> -w)" $S/driver/rides.json
+   ```
+   The secret goes from the Keychain straight into the header; it is never
+   echoed or kept in a variable.
+
+What a client token may do: exactly what the push token may (`IsAuthed`,
+`requireKeeper`, `mayRide`), and nothing more. It is a machine, never an
+admin: `/driver/users`, `/driver/tokens` and every other admin route refuse it,
+so no token can mint, list or revive a token. A token **bound to a trip**
+works on that trip: `myRide` for its requests is the bound trip (while it
+exists), so its pin, its post and its overlay push land there and the ride
+the site shows does not change. Unbound, it works on the ride the site shows.
+
+Revoked or expired, a token gets the same answer as no token, and revoking is
+final: that label and that hash are never registered again. Each use stamps
+`last_used_at` (at most once a minute), and the request log line ends
+`client=<label>`. A bearer value nothing matches ends the line
+`token=refused`; neither a token nor its hash is ever logged.
+
 ## Taking a census
 
 `GET /driver/posts.json` is every post the ride holds — pinned or not, hidden or
@@ -223,7 +268,7 @@ reference the same file.
 
 ## People and sign-in
 
-Each person signs in with a username and password. Users live in `$DATA_DIR/users.json` (bcrypt hashes, role `admin` or `editor`, created, disabled); the session cookie is signed and carries the username, and a disabled user's cookie stops working at once. There is **no self sign-up**: only an admin creates a user, at `/driver/users` (add with a password or generate one, shown once; reset; disable). Editors can post, edit, check off and plan; only admins manage users. `PUSH_TOKEN` still opens every `/driver` route except `/driver/users`.
+Each person signs in with a username and password. Users live in `$DATA_DIR/users.json` (bcrypt hashes, role `admin` or `editor`, created, disabled); the session cookie is signed and carries the username, and a disabled user's cookie stops working at once. There is **no self sign-up**: only an admin creates a user, at `/driver/users` (add with a password or generate one, shown once; reset; disable). Editors can post, edit, check off and plan; only admins manage users. `PUSH_TOKEN` and a client token still open every `/driver` route except the admin ones (`/driver/users`, `/driver/tokens`).
 
 Reset a password from the machine (the old one cannot be recovered):
 

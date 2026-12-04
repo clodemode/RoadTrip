@@ -216,6 +216,11 @@ func (a *App) routes() http.Handler {
 	mux.Handle("POST /driver/users/{name}/disable", a.requireAdmin(a.usersDisable))
 	mux.Handle("POST /driver/users/{name}/enable", a.requireAdmin(a.usersEnable))
 	mux.Handle("POST /driver/users/{name}/rides", a.requireAdmin(a.usersRides))
+	// Client tokens (tokens.go): an admin session only. No token, the fixed
+	// one included, may list, register or revoke a token.
+	mux.Handle("GET /driver/tokens", a.requireAdmin(a.tokensPage))
+	mux.Handle("POST /driver/tokens", a.requireAdmin(a.tokensRegister))
+	mux.Handle("POST /driver/tokens/{label}/revoke", a.requireAdmin(a.tokensRevoke))
 	mux.Handle("GET /driver/post", a.requireRide(a.postForm))
 	mux.Handle("POST /driver/post", a.requireRide(a.postCreate))
 	mux.Handle("POST /driver/checkpoint/{id}/arrive", a.requireRide(a.checkpointArrive))
@@ -399,7 +404,9 @@ func (s *statusRecorder) Flush() {
 func (s *statusRecorder) Unwrap() http.ResponseWriter { return s.ResponseWriter }
 
 // logRequests prints one line per request once it is answered: method, path,
-// status and milliseconds. The path only, never the query.
+// status and milliseconds, and the client's label for a client token or
+// token=refused for a bearer value nothing matched (tokens.go). The path only,
+// never the query, and never a token or its hash.
 func logRequests(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/healthz" {
@@ -408,11 +415,12 @@ func logRequests(h http.Handler) http.Handler {
 		}
 		began := time.Now()
 		sr := &statusRecorder{ResponseWriter: w}
+		r, note := withRequestNote(r)
 		h.ServeHTTP(sr, r)
 		if sr.status == 0 {
 			sr.status = http.StatusOK
 		}
-		log.Printf("%s %s %d %dms", r.Method, r.URL.Path, sr.status, time.Since(began).Milliseconds())
+		log.Printf("%s %s %d %dms%s", r.Method, r.URL.Path, sr.status, time.Since(began).Milliseconds(), note.suffix())
 	})
 }
 

@@ -289,6 +289,10 @@ func main() {
 	if err := app.auth.LoadUsers(dataDir); err != nil {
 		log.Fatalf("users: %v", err)
 	}
+	if err := app.auth.LoadTokens(dataDir); err != nil {
+		log.Fatalf("tokens: %v", err)
+	}
+	log.Printf("client tokens: %d registered", len(app.auth.tokens.list()))
 	if !app.auth.enabled() {
 		log.Printf("WARN no users and ADMIN_PASSWORD_HASH unset — posting is disabled, site is read-only")
 	}
@@ -304,7 +308,7 @@ func main() {
 	if len(app.auth.pushToken) > 0 {
 		log.Printf("push token: set (Authorization: Bearer … is accepted wherever the session is)")
 	} else {
-		log.Printf("push token: unset (the session cookie is the only way in)")
+		log.Printf("push token: unset (a session or a registered client token is the way in)")
 	}
 	// Private overlay, if an operator has placed one on the volume. Absent is
 	// normal and silent-by-design; a malformed file is worth a warning.

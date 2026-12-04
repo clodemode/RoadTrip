@@ -75,5 +75,8 @@ files it renders with.
 |---|---|
 | `GET /driver/users`, `POST /driver/users` | list and create users |
 | `POST /driver/users/{name}/reset`, `…/disable`, `…/enable`, `…/rides` | reset a password, disable or enable a user, assign rides |
+| `GET /driver/tokens`, `POST /driver/tokens` | list client tokens; register one by its hash (label, hash, optional trip, days) |
+| `POST /driver/tokens/{label}/revoke` | revoke a client token, for good |
 
-The push token does not open the user routes.
+Neither the push token nor a client token opens these routes. See
+[Client tokens](OPERATIONS.md#client-tokens).

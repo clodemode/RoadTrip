@@ -1,0 +1,33 @@
+{{template "head" .}}
+<section class="card narrow admin">
+  <div class="card-body">
+  {{with .Error}}<p class="error">{{.}}</p>{{end}}
+  <p>A client (a laptop, a script) forges its own secret and keeps it. Paste only its SHA-256 here: <code>scripts/client_token.sh forge &lt;label&gt;</code> prints it. This page never shows or takes a secret.</p>
+  <table class="table">
+    <thead><tr><th>Client</th><th>Trip</th><th>Created</th><th>Expires</th><th>Last used</th><th>State</th><th></th></tr></thead>
+    <tbody>
+    {{range .Tokens}}
+      <tr data-label="{{.Label}}">
+        <td>{{.Label}}</td>
+        <td>{{if .Ride}}{{.Ride}}{{else}}<span class="text-muted">the ride the site shows</span>{{end}}</td>
+        <td>{{.Created}}</td><td>{{.Expires}}</td>
+        <td class="tok-used">{{.LastUsed}}</td>
+        <td class="tok-state">{{.State}}</td>
+        <td>{{if eq .State "active"}}<form method="post" action="/driver/tokens/{{.Label}}/revoke"><button class="btn btn-sm btn-outline-secondary">Revoke</button></form>{{end}}</td>
+      </tr>
+    {{else}}
+      <tr><td colspan="7" class="text-muted">No client tokens yet.</td></tr>
+    {{end}}
+    </tbody>
+  </table>
+  <h2>Register a client</h2>
+  <form method="post" action="/driver/tokens" class="d-flex flex-column gap-3">
+    <label class="form-label d-block">Label (the client's name)<input class="form-control" name="label" required pattern="[a-z0-9][a-z0-9._-]{0,47}" autocomplete="off"></label>
+    <label class="form-label d-block">SHA-256 of the client's secret (64 lowercase hex characters)<input class="form-control" name="hash" required pattern="[0-9a-f]{64}" autocomplete="off" spellcheck="false"></label>
+    <label class="form-label d-block">Trip (blank: the ride the site shows)<select class="form-select" name="ride"><option value="">the ride the site shows</option>{{range .Rides}}<option value="{{.Slug}}">{{.Slug}}</option>{{end}}</select></label>
+    <label class="form-label d-block">Days until it expires (at most {{.MaxDays}})<input class="form-control" name="days" type="number" min="1" max="{{.MaxDays}}" value="{{.DefaultDays}}"></label>
+    <button type="submit" class="btn btn-primary">Register</button>
+  </form>
+  </div>
+</section>
+{{template "foot" .}}

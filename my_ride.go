@@ -27,10 +27,16 @@ func metaUserRideKey(name string) string { return "user_ride:" + name }
 //     otherwise the first ride they are assigned to that exists;
 //  3. else the ride the site shows.
 //
-// A visitor and the push token always get the ride the site shows.
+// A visitor, the push token and an unbound client token get the ride the
+// site shows; a client token bound to a trip gets that trip while it exists.
 func (a *App) myRide(r *http.Request) string {
 	active := a.activeSlug()
 	if a.auth.pushAuthed(r) {
+		if t, ok := a.auth.clientToken(r); ok && t.Ride != "" {
+			if _, err := a.store.Ride(t.Ride); err == nil {
+				return t.Ride
+			}
+		}
 		return active
 	}
 	u, ok := a.auth.sessionUser(r)
@@ -67,9 +73,13 @@ func (a *App) myRide(r *http.Request) string {
 }
 
 // homeSlug is the ride a page is drawn from when the address names none: a
-// signed-in person's own ride, else the ride the site shows.
+// signed-in person's own ride, a bound client token's trip, else the ride the
+// site shows.
 func (a *App) homeSlug(r *http.Request) string {
 	if _, ok := a.auth.sessionUser(r); ok && !a.auth.pushAuthed(r) {
+		return a.myRide(r)
+	}
+	if t, ok := a.auth.clientToken(r); ok && t.Ride != "" {
 		return a.myRide(r)
 	}
 	return a.activeSlug()
