@@ -42,6 +42,8 @@ type Auth struct {
 	seedName string
 	// brake slows a run of wrong passwords (signin_guard.go).
 	brake *loginBrake
+	// tokens are the client tokens an admin registered by hash (tokens.go).
+	tokens *tokenStore
 }
 
 // minSecretLen is the length under which boot warns about PUSH_TOKEN or
@@ -49,7 +51,7 @@ type Auth struct {
 const minSecretLen = 32
 
 func NewAuth() *Auth {
-	a := &Auth{users: newUserStore(""), brake: newLoginBrake()}
+	a := &Auth{users: newUserStore(""), brake: newLoginBrake(), tokens: newTokenStore("")}
 	a.seedHash = os.Getenv("ADMIN_PASSWORD_HASH")
 	a.seedName = strings.ToLower(strings.TrimSpace(os.Getenv("ADMIN_USERNAME")))
 	if a.seedName == "" {
