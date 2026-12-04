@@ -166,7 +166,8 @@ func (a *Auth) IsAdmin(r *http.Request) bool {
 }
 
 // mayRide reports whether the request may see and write ride slug: the push
-// token and an admin always, a driver only on the rides an admin assigned.
+// token, a client token and an admin always, a driver only on the rides an
+// admin assigned. A client token bound to a trip is steered to it by myRide.
 func (a *Auth) mayRide(r *http.Request, slug, active string) bool {
 	if a.pushAuthed(r) {
 		return true
@@ -175,21 +176,32 @@ func (a *Auth) mayRide(r *http.Request, slug, active string) bool {
 	return ok && u.mayRide(slug, active)
 }
 
-// pushAuthed reports whether the request carries the fixed push token as
-// `Authorization: Bearer <token>`. The comparison is constant-time because the
+// pushAuthed reports whether the request carries a machine credential as
+// `Authorization: Bearer <token>`: the fixed PUSH_TOKEN, or a client token an
+// admin registered by its hash (tokens.go) that is neither revoked nor
+// expired. The comparison with the fixed token is constant-time because the
 // token never changes: a per-request secret leaks nothing to a timing oracle,
-// a fixed one leaks itself a byte at a time.
+// a fixed one leaks itself a byte at a time. A client token is a machine,
+// never an admin: IsAdmin reads the session only. A bearer value that matches
+// neither is noted on the request log line as refused, never by its value or
+// its hash.
 func (a *Auth) pushAuthed(r *http.Request) bool {
-	if len(a.pushToken) == 0 {
-		return false // PUSH_TOKEN unset: the header means nothing at all
-	}
-	const prefix = "Bearer "
-	h := r.Header.Get("Authorization")
-	if len(h) <= len(prefix) || !strings.EqualFold(h[:len(prefix)], prefix) {
+	got, ok := bearerValue(r)
+	if !ok {
 		return false
 	}
-	got := strings.TrimSpace(h[len(prefix):])
-	return subtle.ConstantTimeCompare([]byte(got), a.pushToken) == 1
+	if len(a.pushToken) > 0 && subtle.ConstantTimeCompare([]byte(got), a.pushToken) == 1 {
+		return true
+	}
+	if _, ok := a.clientToken(r); ok {
+		return true
+	}
+	if n := noteOf(r); n != nil {
+		n.mu.Lock()
+		n.refused = true
+		n.mu.Unlock()
+	}
+	return false
 }
 
 // IsAuthed is the one question both requireAuth and the whole-site visibility

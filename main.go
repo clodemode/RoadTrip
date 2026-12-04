@@ -289,6 +289,10 @@ func main() {
 	if err := app.auth.LoadUsers(dataDir); err != nil {
 		log.Fatalf("users: %v", err)
 	}
+	if err := app.auth.LoadTokens(dataDir); err != nil {
+		log.Fatalf("tokens: %v", err)
+	}
+	log.Printf("client tokens: %d registered", len(app.auth.tokens.list()))
 	if !app.auth.enabled() {
 		log.Printf("WARN no users and ADMIN_PASSWORD_HASH unset — posting is disabled, site is read-only")
 	}

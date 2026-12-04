@@ -29,3 +29,7 @@ jstest/
 # A traveller's profile (Home, saved places) lives on the volume beside
 # private.json, never in the repo or an image. The guard test requires it.
 profiles.json
+# The client tokens an admin registered (their hashes, labels and uses) live
+# on the volume beside users.json, never in the repo or an image. The guard
+# test requires it.
+tokens.json

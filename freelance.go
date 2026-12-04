@@ -512,6 +512,9 @@ func (a *App) userOf(r *http.Request) string {
 	if u, ok := a.auth.sessionUser(r); ok {
 		return u.Name
 	}
+	if t, ok := a.auth.clientToken(r); ok {
+		return "client:" + t.Label
+	}
 	return "push-token"
 }
 

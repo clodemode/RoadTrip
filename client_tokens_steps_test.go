@@ -74,8 +74,14 @@ func initClientTokenScenarios(t *testing.T, sc *godog.ScenarioContext, w *auditW
 	})
 	slugOf := func(name string) string { return strings.ReplaceAll(strings.ToLower(name), " ", "-") }
 
+	// tokensNow is every token as registered: a refused request that carried
+	// a client token still records its use, so last_used_at is left out.
 	tokensNow := func() string {
-		raw, _ := json.Marshal(w.app.auth.tokens.list())
+		list := w.app.auth.tokens.list()
+		for i := range list {
+			list[i].LastUsedAt = nil
+		}
+		raw, _ := json.Marshal(list)
 		return string(raw)
 	}
 	register := func(label, hash, ride, days string) *httptest.ResponseRecorder {
