@@ -43,8 +43,8 @@ const chesterReroutePreset = "reroute"
 
 // offeredPresets is the presets the Chester page shows: all of them, and the
 // route change only when the active trip has route choices to switch among.
-func (a *App) offeredPresets() []struct{ ID, Label, Question string } {
-	if a.hasRouteChoices() {
+func (a *App) offeredPresets(slug string) []struct{ ID, Label, Question string } {
+	if a.hasRouteChoices(slug) {
 		return chesterPresets
 	}
 	var out []struct{ ID, Label, Question string }
@@ -116,8 +116,8 @@ func (a *App) rideZone(slug string) string {
 // chesterDay is the day the daily cap runs on: the driver's own day, in the
 // zone the app already reads "today" in (rideZone), never the UTC day, which
 // ended at 18:00 on a Central afternoon.
-func (a *App) chesterDay(now time.Time) time.Time {
-	return now.In(loadLoc(a.rideZone(a.activeSlug())))
+func (a *App) chesterDay(slug string, now time.Time) time.Time {
+	return now.In(loadLoc(a.rideZone(slug)))
 }
 
 func chesterOverLimit(spent, worst, limit float64) bool {
@@ -136,13 +136,14 @@ func (a *App) chesterPage(w http.ResponseWriter, r *http.Request) {
 // renderChester draws the Chester page; extra carries a refused preferences
 // form back to the page with what was typed and which field was wrong.
 func (a *App) renderChester(w http.ResponseWriter, r *http.Request, extra map[string]any) {
-	data := map[string]any{"Title": "Chester", "On": a.chester != nil, "Presets": a.offeredPresets()}
+	mine := a.myRide(r)
+	data := map[string]any{"Title": "Chester", "On": a.chester != nil, "Presets": a.offeredPresets(mine)}
 	if q := r.URL.Query().Get("q"); len(q) <= 1000 {
 		data["Prefill"] = q // the template sets it as text
 	}
 	// A link to /chester?preset=<id> opens the page with that question in the box.
 	if q, ok := chesterPreset(r.URL.Query().Get("preset")); ok && q != "" {
-		for _, p := range a.offeredPresets() {
+		for _, p := range a.offeredPresets(mine) {
 			if p.Question == q {
 				data["Prefill"] = q
 			}
@@ -150,20 +151,20 @@ func (a *App) renderChester(w http.ResponseWriter, r *http.Request, extra map[st
 	}
 	if a.chester != nil {
 		cfg := a.chester.cfg
-		spent, _ := a.store.ChesterSpent(a.chesterDay(time.Now()))
+		spent, _ := a.store.ChesterSpent(a.chesterDay(mine, time.Now()))
 		data["Spent"], data["Cap"] = usd2(spent), usd2(cfg.DailyUSD)
 		data["Quick"], data["Plan"] = cfg.Quick, cfg.Plan
 		data["QuickSecs"], data["PlanSecs"] = int(cfg.Quick.Timeout.Seconds()), int(cfg.Plan.Timeout.Seconds())
 	}
 	if _, typed := extra["Prefs"]; !typed {
-		data["Prefs"] = a.loadPrefs().withDefaults()
+		data["Prefs"] = a.loadPrefs(mine).withDefaults()
 	}
 	for k, v := range extra {
 		data[k] = v
 	}
 	data["PrefsSaved"] = r.URL.Query().Get("saved") == "preferences"
 	if a.chester != nil {
-		data["Earlier"] = a.earlierAnswers(a.userOf(r))
+		data["Earlier"] = a.earlierAnswers(a.userOf(r), mine)
 	}
 	a.render(w, r, "chester.html", data)
 }
@@ -180,11 +181,11 @@ type chesterEarlier struct {
 	CardsJSON                                   string
 }
 
-// earlierAnswers is the signed-in driver's own newest asks on the active ride.
-// A proposal is shown as words only: saving a stale route change is never
-// offered from here.
-func (a *App) earlierAnswers(user string) []chesterEarlier {
-	rows, err := a.store.ChesterRecentOf(user, a.activeSlug(), chesterEarlierLimit)
+// earlierAnswers is the signed-in driver's own newest asks on ride slug (their
+// own). A proposal is shown as words only: saving a stale route change is
+// never offered from here.
+func (a *App) earlierAnswers(user, slug string) []chesterEarlier {
+	rows, err := a.store.ChesterRecentOf(user, slug, chesterEarlierLimit)
 	if err != nil {
 		log.Printf("ERROR chester earlier answers: %v", err)
 		return nil
@@ -244,7 +245,9 @@ func (a *App) chesterAsk(w http.ResponseWriter, r *http.Request) {
 	}
 	// No trip running: Chester spends nothing (Kris, 2026-11-14). Refused before
 	// the form is read and before anything is built, so no API call can follow.
-	if a.rideIsFinished() {
+	// The trip is the asker's own (myRide), read once for the whole question.
+	mine := a.myRide(r)
+	if a.slugFinished(mine) {
 		refuse(http.StatusServiceUnavailable, chesterSaidResting)
 		return
 	}
@@ -277,7 +280,7 @@ func (a *App) chesterAsk(w http.ResponseWriter, r *http.Request) {
 	var ask driveAsk
 	if drive {
 		preset = chesterDriveTracksPreset
-		ask = a.driveTracksQuestion(a.userOf(r), time.Now())
+		ask = a.driveTracksQuestion(a.userOf(r), mine, time.Now())
 		question = ask.question
 	} else if preset != "" {
 		q, ok := chesterPreset(preset)
@@ -316,7 +319,7 @@ func (a *App) chesterAsk(w http.ResponseWriter, r *http.Request) {
 
 	cfg := a.chester.cfg
 	now := time.Now()
-	spent, err := a.store.ChesterSpent(a.chesterDay(now))
+	spent, err := a.store.ChesterSpent(a.chesterDay(mine, now))
 	if err != nil {
 		log.Printf("ERROR chester: reading the day's spend: %v", err)
 		refuse(http.StatusInternalServerError, chesterSaidNoLedger)
@@ -332,7 +335,7 @@ func (a *App) chesterAsk(w http.ResponseWriter, r *http.Request) {
 		refuse(http.StatusTooManyRequests, chesterSaidOverLimit(cfg, mode, spent))
 		return
 	}
-	cx, err := a.chesterContext(now, lat, lng)
+	cx, err := a.chesterContextFor(mine, now, lat, lng)
 	if err != nil {
 		log.Printf("ERROR chester: reading the ride: %v", err)
 		refuse(http.StatusInternalServerError, chesterSaidNoRide)
@@ -341,7 +344,7 @@ func (a *App) chesterAsk(w http.ResponseWriter, r *http.Request) {
 	// The phone said where the car is: that is a trail point (trail_points.go),
 	// published before it is stored. No position, no point.
 	if lat != nil && lng != nil {
-		a.dropTrailPoint(*lat, *lng, trailSourceChester, now)
+		a.dropTrailPoint(mine, *lat, *lng, trailSourceChester, now)
 	}
 
 	// Every call says which drive it is part of, and what Chester remembers

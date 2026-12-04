@@ -94,8 +94,9 @@ func (a *App) tracksAudio(w http.ResponseWriter, r *http.Request) {
 		listenText(w, http.StatusTooManyRequests, "Lots of listening just now. Try again in a minute.")
 		return
 	}
-	ref, ok := a.store.PlayOf(a.activeSlug(), r.PathValue("id"))
-	if !ok || !a.mayView(r, a.activeSlug()) {
+	home := a.homeSlug(r)
+	ref, ok := a.store.PlayOf(home, r.PathValue("id"))
+	if !ok || !a.mayView(r, home) {
 		listenText(w, http.StatusNotFound, "That track is not on this trip's list.")
 		return
 	}

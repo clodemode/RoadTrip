@@ -80,9 +80,45 @@ already arrived at or passed, are not asked.
   opening the link; no geocoder is called. A trip is not ready until each is
   ticked.
 
-**The active ride** is a row in the `meta` table, read per request. Setting it
-moves every page, the post form and `/route.geojson` together. The ride that
-stops being shown is not touched: it stays in the database whole.
+**The active ride** is a row in the `meta` table, read per request: the ride
+the site shows. It is what a visitor sees and what the push token writes to.
+Setting it moves the visitor's pages together. The ride that stops being shown
+is not touched: it stays in the database whole. It moves nobody's chosen trip.
+
+## My trip
+
+Several trips run at once, and each signed-in person works on their own
+(`my_ride.go`, `features/concurrent_travellers.feature`). **My trip** is, for a
+signed-in person:
+
+1. the trip they chose with `POST /driver/ride/mine` (`ride=<slug>`), kept per
+   person in `meta` as `user_ride:<username>`, while it is still in the
+   database and they may ride it;
+2. else, for a driver: the ride the site shows when they are assigned to it,
+   otherwise the first trip they are assigned to that is active, otherwise the
+   first trip they are assigned to;
+3. else the ride the site shows.
+
+Every signed-in route works on my trip: the driver screen, `hud.json`, the post
+form, check-ins, a dropped pin, a track play's trail point, lodging, Ready to
+go, Today, the plan tools, the routing points, Chester and its preferences, the
+ETA ledger, the photo page and `posts.json`. A post or checkpoint taken by its
+number is found only on my trip. A page with no `?ride=` (the Ride page, the
+Plan page) is drawn from my trip too; a visitor and the push token always get
+the ride the site shows. Nothing in any address names the trip a write lands
+on: a `?ride=` on a write is never read.
+
+**Trip state** is a trip's own: *finished* (its last stop is reached),
+*planning* (not started, not opened, and its start date after today, in its
+own zone), else *active*. Several trips may be active at once. The driver
+screen lists **My trips** with that word beside each and a button to work on
+it. A driver is offered only the trips they are assigned to; an admin, every
+trip on the volume. A private trip is never named to a signed-in driver who is
+not assigned to it.
+
+To keep a trip for another traveller, an admin chooses it as their trip, then
+drops a pin where the traveller says they are and uses the plan tools. No
+other route is needed.
 
 **Looking at another trip** never moves the active ride. The Ride page (and a
 leg page) carries a **Trip** picker, a plain `GET ?ride=<slug>`, grouped
@@ -92,7 +128,7 @@ be and when, so it is offered only to a signed-in user who may ride it, and a
 visitor who asks for one by slug is shown the current trip as if nothing was
 asked. A page drawn from another trip says so, links back to the current one,
 and carries none of the ride's tools. The trip-keeper's switch that *does*
-move the active ride is on the Plan and Driver pages. Both lists are the trips
+move the active ride (what a visitor sees) is on the Plan and Driver pages. Both lists are the trips
 on the volume plus the active ride (`ridepick.go`).
 
 ## Owner and Home

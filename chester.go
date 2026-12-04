@@ -841,7 +841,12 @@ func fmtLocalStamp(t time.Time, tz string) string {
 // newest pinned post stands in. Either way the point goes through
 // publishPosition before anything else sees it.
 func (a *App) chesterContext(now time.Time, lat, lng *float64) (*chesterContext, error) {
-	rv, err := a.loadRide()
+	return a.chesterContextFor(a.activeSlug(), now, lat, lng)
+}
+
+// chesterContextFor is chesterContext for ride slug: the asker's own trip.
+func (a *App) chesterContextFor(slug string, now time.Time, lat, lng *float64) (*chesterContext, error) {
+	rv, err := a.loadRideSlug(slug)
 	if err != nil {
 		return nil, err
 	}
@@ -955,7 +960,7 @@ func (a *App) chesterContext(now time.Time, lat, lng *float64) (*chesterContext,
 	st.WriteString(a.routeChoices(cx, rv.Legs, di))
 	// The traveller's standing preferences: the one new thing the API is told,
 	// and nothing at all when none are saved.
-	st.WriteString(a.loadPrefs().block())
+	st.WriteString(a.loadPrefs(rv.Ride.Slug).block())
 	cx.Stable = st.String()
 
 	var v strings.Builder

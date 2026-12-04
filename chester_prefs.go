@@ -60,8 +60,9 @@ func (p travellerPrefs) withDefaults() travellerPrefs {
 	return p
 }
 
-func (a *App) loadPrefs() travellerPrefs {
-	v, ok := a.store.Meta(metaPrefsKey(a.activeSlug()))
+// loadPrefs is ride slug's saved preferences (the traveller's own trip).
+func (a *App) loadPrefs(slug string) travellerPrefs {
+	v, ok := a.store.Meta(metaPrefsKey(slug))
 	if !ok {
 		return travellerPrefs{}
 	}
@@ -204,7 +205,7 @@ func (a *App) chesterPreferences(w http.ResponseWriter, r *http.Request) {
 		a.prefsRefused(w, r, p, err.Error())
 		return
 	}
-	key := metaPrefsKey(a.activeSlug())
+	key := metaPrefsKey(a.myRide(r))
 	if p.isEmpty() {
 		err = a.store.DeleteMeta(key)
 	} else {
@@ -236,7 +237,7 @@ func (a *App) prefsRefused(w http.ResponseWriter, r *http.Request, p travellerPr
 // chesterPreferencesJSON is GET /chester/preferences, for a machine and for tests.
 func (a *App) chesterPreferencesJSON(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
-	writeJSON(w, http.StatusOK, a.loadPrefs().withDefaults())
+	writeJSON(w, http.StatusOK, a.loadPrefs(a.myRide(r)).withDefaults())
 }
 
 // chesterTravellerPrompt is what Chester is told about the traveller's words

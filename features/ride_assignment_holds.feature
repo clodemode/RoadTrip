@@ -4,18 +4,23 @@ Feature: A driver's ride assignment holds on every write
   routes that take a post by its number never asked which ride the post is on,
   and the trip-keeper's own routes (push a trip, switch the ride the site
   shows, replace the private overlay, list every ride) asked only for a
-  sign-in. The ride a request acts on is the ride the site shows; nothing in
-  the address can name another.
+  sign-in. The ride a request acts on is the ride its sender works on: a
+  signed-in person's own trip (my ride, concurrent_travellers.feature), the
+  ride the site shows for the push token. Nothing in the address can name
+  another.
 
   Background:
     Given a site showing the fixture ride, with a second ride in its database
     And driver ann is assigned to the ride the site shows
     And driver bob is assigned only to the second ride
 
+  # Reworded 2026-12-03 (concurrent travellers): bob's post now lands on his
+  # own ride instead of a 403. The protection is unchanged: no address puts it
+  # on the ride the site shows.
   Scenario Outline: A driver of another ride cannot write to the ride the site shows by any address
     When bob sends a new post to "<address>"
-    Then the site answers 403
-    And the ride the site shows has no new post
+    Then the ride the site shows has no new post
+    And the second ride has bob's post
 
     Examples:
       | address                         |
@@ -64,19 +69,22 @@ Feature: A driver's ride assignment holds on every write
   # A dropped pin and a track play each store a trail point on the ride the site
   # shows, and a trail point away from the start stamps the departure; the
   # Chester preferences are the shown ride's too.
+  # Reworded 2026-12-03 (concurrent travellers): bob's pin is his own ride's
+  # business now, not a 403; it never reaches the ride the site shows.
   Scenario: A driver of another ride cannot drop a pin on the ride the site shows
     When bob drops a pin at 35.2, -101.8
-    Then the site answers 403
-    And the ride the site shows has no trail point
+    Then the ride the site shows has no trail point
 
   Scenario: A driver of the ride the site shows still drops a pin
     When ann drops a pin at 35.2, -101.8
     Then the site answers 200
 
+  # Reworded 2026-12-03 (concurrent travellers): bob's preferences are saved
+  # on his own ride; the shown ride's are untouched.
   Scenario: A driver of another ride cannot change the shown ride's Chester preferences
     When bob saves the Chester preferences with a day end of 19:00 to 20:00
-    Then the site answers 403
-    And the ride the site shows has no Chester preferences
+    Then the ride the site shows has no Chester preferences
+    And the second ride has Chester preferences
 
   Scenario: A track play by a driver of another ride adds no trail point to the ride the site shows
     Given the site has RoadTracks switched on

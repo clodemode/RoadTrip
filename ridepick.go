@@ -202,7 +202,7 @@ func rideQuery(viewed, active string) string {
 // when the page is drawn from another trip than the one the site shows,
 // LookingAt: that trip's choice, which turns the page into a record.
 func (a *App) lookingAt(r *http.Request, data map[string]any, viewed string) {
-	active := a.activeSlug()
+	active := a.homeSlug(r) // a signed-in person's own ride is their home page
 	data["RidePick"] = a.ridePick(r, viewed)
 	data["RideQ"] = rideQuery(viewed, active)
 	if viewed == active {

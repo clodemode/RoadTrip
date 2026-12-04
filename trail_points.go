@@ -71,9 +71,10 @@ func (s *Store) TrailPoints(rideSlug string) ([]TrailPoint, error) {
 // the caller: a trail point is a courtesy to the map, never a reason to fail an
 // ask or a play. Nothing is logged: a point must not reach a log line.
 // It answers whether a point was stored, for the one caller that tells the
-// phone (Drop Pin).
-func (a *App) dropTrailPoint(lat, lng float64, source string, now time.Time) bool {
-	rv, err := a.loadRide()
+// phone (Drop Pin). slug is the ride the position was sent for: the sender's
+// own (myRide), never one an address names.
+func (a *App) dropTrailPoint(slug string, lat, lng float64, source string, now time.Time) bool {
+	rv, err := a.loadRideSlug(slug)
 	if err != nil || len(rv.Legs) == 0 || rideFinished(rv.Legs) {
 		return false
 	}
@@ -83,7 +84,7 @@ func (a *App) dropTrailPoint(lat, lng float64, source string, now time.Time) boo
 	}
 	// A position away from the start is the departure (departure.go). The raw
 	// point is read for the distance only and goes nowhere.
-	a.maybeDepart(lat, lng, now, source)
+	a.maybeDepart(rv.Ride.Slug, lat, lng, now, source)
 	pub, _ := publishPosition(lat, lng, rideCheckpoints(rv.Legs))
 	return a.store.AddTrailPoint(TrailPoint{RideSlug: rv.Ride.Slug, LegID: leg.ID, OccurredAt: utcString(now),
 		TZ: defaultTZ(rv.Legs, leg), Lat: pub.Lat, Lng: pub.Lng, Source: source}) == nil
@@ -101,8 +102,8 @@ const (
 // (trailSourceHUD), throttled by hudTrailEvery and hudTrailKm against the last
 // one. Read only by withDriverTrail, to drop passed routing points.
 // Spec: todo-roadtrip-ride-page-passed-routing-point-reads-only-held-positions-so-a-drive-with-no-ask-play-or-post-never-drops-it.
-func (a *App) dropHUDTrailPoint(lat, lng float64, now time.Time) bool {
-	if last, err := a.store.LastTrailPoint(a.activeSlug(), trailSourceHUD); err != nil {
+func (a *App) dropHUDTrailPoint(slug string, lat, lng float64, now time.Time) bool {
+	if last, err := a.store.LastTrailPoint(slug, trailSourceHUD); err != nil {
 		return false
 	} else if last != nil {
 		at, ok := parseUTC(last.OccurredAt)
@@ -113,7 +114,7 @@ func (a *App) dropHUDTrailPoint(lat, lng float64, now time.Time) bool {
 			return false
 		}
 	}
-	return a.dropTrailPoint(lat, lng, trailSourceHUD, now)
+	return a.dropTrailPoint(slug, lat, lng, trailSourceHUD, now)
 }
 
 // LastTrailPoint is a ride's newest trail point from one source, nil for none.

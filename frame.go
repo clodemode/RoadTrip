@@ -125,7 +125,7 @@ func (a *App) shell(h http.Handler) http.Handler {
 			h.ServeHTTP(w, r)
 			return
 		}
-		rv, err := a.loadRide()
+		rv, err := a.loadRideSlug(a.homeSlug(r))
 		if err != nil || !rideActive(rv.Legs) {
 			h.ServeHTTP(w, r)
 			return

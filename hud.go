@@ -370,9 +370,9 @@ func stayHUD(h hudView, legs []Leg, di dayInfo, now time.Time) hudView {
 	return h
 }
 
-// hudData loads the ride and builds the view for one request.
-func (a *App) hudData(now time.Time, lat, lng *float64, moving bool, addr map[int]string) (hudView, []Leg, error) {
-	rv, err := a.loadRide()
+// hudData loads ride slug (the driver's own) and builds the view for one request.
+func (a *App) hudData(slug string, now time.Time, lat, lng *float64, moving bool, addr map[int]string) (hudView, []Leg, error) {
+	rv, err := a.loadRideSlug(slug)
 	if err != nil {
 		return hudView{}, nil, err
 	}
@@ -394,13 +394,14 @@ func parseFix(r *http.Request) (lat, lng *float64) {
 // is instant. The phone then asks /driver/hud.json for the live parts.
 func (a *App) driverHome(w http.ResponseWriter, r *http.Request) {
 	st := a.freeSvc().get(a.userOf(r))
-	onRide := a.auth.mayRide(r, a.activeSlug(), a.activeSlug())
+	mine := a.myRide(r)
+	onRide := a.auth.mayRide(r, mine, a.activeSlug())
 	aimless := st.Mode == modeAimless
 	var h hudView
 	// Aimless is not the plan: its screen is drawn without the ride's numbers.
 	if onRide && !aimless {
 		var err error
-		if h, _, err = a.hudData(time.Now(), nil, nil, false, a.navAddresses(r)); err != nil {
+		if h, _, err = a.hudData(mine, time.Now(), nil, nil, false, a.navAddresses(r)); err != nil {
 			http.Error(w, "the ride could not be read", http.StatusInternalServerError)
 			return
 		}
@@ -412,8 +413,8 @@ func (a *App) driverHome(w http.ResponseWriter, r *http.Request) {
 		a.freeSvc().set(a.userOf(r), func(s *freeState) { s.enter(modeDestined) })
 	}
 	// The trip switcher is for the KATE only: elsewhere it costs no query.
-	a.render(w, r, "driver.html", map[string]any{"Title": "Driver", "HUD": true, "H": h, "DriveStarted": a.driveStarted(), "DriveOpened": h.Opened,
-		"Finished": a.rideIsFinished(), "MapsApps": a.mapsApps(a.userOf(r)), "Notice": r.URL.Query().Get("notice"), "NoticePost": a.noticePost(r, a.activeSlug()), "Destined": st.Mode == modeDestined || (!onRide && !aimless), "Aimless": aimless, "FreeLabel": st.Label, "FreeErr": st.Err, "FreeHave": st.Have})
+	a.render(w, r, "driver.html", map[string]any{"Title": "Driver", "HUD": true, "H": h, "DriveStarted": a.driveStarted(mine), "DriveOpened": h.Opened, "MyTrips": a.myTrips(r),
+		"Finished": a.slugFinished(mine), "MapsApps": a.mapsApps(a.userOf(r)), "Notice": r.URL.Query().Get("notice"), "NoticePost": a.noticePost(r, mine), "Destined": st.Mode == modeDestined || (!onRide && !aimless), "Aimless": aimless, "FreeLabel": st.Label, "FreeErr": st.Err, "FreeHave": st.Have})
 }
 
 // hudJSON is the live HUD: position-aware, with the hazard chips of the leg.
@@ -435,9 +436,10 @@ func (a *App) hudJSON(w http.ResponseWriter, r *http.Request) {
 			moving = mph > 0
 		}
 	}
-	// The trip HUD is the ride's; a driver off the ride gets only FreeLance
-	// Destined, with none of the ride's numbers.
-	onRide := a.auth.mayRide(r, a.activeSlug(), a.activeSlug())
+	// The trip HUD is the driver's own ride's (myRide); a driver on no ride
+	// gets only FreeLance Destined, with none of the ride's numbers.
+	mine := a.myRide(r)
+	onRide := a.auth.mayRide(r, mine, a.activeSlug())
 	mode := a.freeSvc().get(a.userOf(r)).Mode
 	if !onRide && mode != modeDestined && mode != modeAimless {
 		a.refuseRide(w, r)
@@ -449,21 +451,21 @@ func (a *App) hudJSON(w http.ResponseWriter, r *http.Request) {
 	if onRide && mode != modeAimless {
 		var err error
 		now := time.Now()
-		if h, legs, err = a.hudData(now, lat, lng, moving, a.navAddresses(r)); err != nil {
+		if h, legs, err = a.hudData(mine, now, lat, lng, moving, a.navAddresses(r)); err != nil {
 			http.Error(w, "the ride could not be read", http.StatusInternalServerError)
 			return
 		}
 		a.pickMaps(&h, a.userOf(r))
 		// Every ETA shown is kept, to be scored when the stop is reached.
 		if mode == modeTrip && h.etaCP != 0 {
-			if _, err := a.store.RecordETA(a.activeSlug(), h.etaCP, a.userOf(r), now, h.etaAt, "plan"); err != nil {
+			if _, err := a.store.RecordETA(mine, h.etaCP, a.userOf(r), now, h.etaAt, "plan"); err != nil {
 				log.Printf("eta ledger: %v", err)
 			}
 		}
 		// A real phone fix, moving, on the plan: kept privately (throttled) so
 		// a routing point the car drove past drops out of Navigate.
 		if mode == modeTrip && lat != nil && lng != nil && !simUsed && moving && h.Source == "position" {
-			a.dropHUDTrailPoint(*lat, *lng, now)
+			a.dropHUDTrailPoint(mine, *lat, *lng, now)
 		}
 	}
 	if a.tracks != nil {
@@ -482,7 +484,7 @@ func (a *App) hudJSON(w http.ResponseWriter, r *http.Request) {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 2*hazardTimeout)
 		defer cancel()
-		h.Hazards = hz.ForLeg(ctx, key, a.aimlessPoints(lat, lng))
+		h.Hazards = hz.ForLeg(ctx, key, a.aimlessPoints(mine, lat, lng))
 		a.hudServed(r, mode, h, lat != nil, simUsed)
 		w.Header().Set("Cache-Control", "private, no-store")
 		w.Header().Set("Content-Type", "application/json")
@@ -561,10 +563,10 @@ func (a *App) hudServed(r *http.Request, mode string, h hudView, hasFix, sim boo
 		"eta_shown": h.ETA != "" && h.ETA != "—", "sim": sim})
 }
 
-// driveStarted is false only while the active trip's start has no arrival: the
+// driveStarted is false only while trip slug's start has no arrival: the
 // driver's Post tool then reads Start the drive.
-func (a *App) driveStarted() bool {
-	rv, err := a.loadRide()
+func (a *App) driveStarted(slug string) bool {
+	rv, err := a.loadRideSlug(slug)
 	if err != nil {
 		return true
 	}

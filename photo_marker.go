@@ -328,7 +328,7 @@ func (a *App) photoRemove(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if _, err := a.ridePost(id); err != nil {
+	if _, err := a.ridePost(r, id); err != nil {
 		http.NotFound(w, r)
 		return
 	}
@@ -344,7 +344,7 @@ func (a *App) photoUndo(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if _, err := a.ridePost(id); err != nil {
+	if _, err := a.ridePost(r, id); err != nil {
 		http.NotFound(w, r)
 		return
 	}
@@ -363,7 +363,7 @@ func (a *App) photosRemove(w http.ResponseWriter, r *http.Request) {
 	n := 0
 	var last error
 	for _, id := range a.postIDs(r) {
-		if _, err := a.ridePost(id); err != nil {
+		if _, err := a.ridePost(r, id); err != nil {
 			continue // a post of another ride is not on this page
 		}
 		if err := a.removePhoto(id, now); err != nil {
@@ -385,7 +385,7 @@ func (a *App) photosUndo(w http.ResponseWriter, r *http.Request) {
 	holds, _ := a.store.HeldAll()
 	n := 0
 	for _, h := range holds {
-		if _, err := a.ridePost(h.PostID); err != nil {
+		if _, err := a.ridePost(r, h.PostID); err != nil {
 			continue
 		}
 		if a.undoPhoto(h.PostID, now) == nil {
@@ -411,7 +411,7 @@ type heldView struct {
 
 // photosPage: GET /driver/posts, the ride's photo posts with a checkbox each.
 func (a *App) photosPage(w http.ResponseWriter, r *http.Request) {
-	rv, err := a.loadRide()
+	rv, err := a.loadMyRide(r)
 	if err != nil {
 		http.NotFound(w, r)
 		return

@@ -52,12 +52,12 @@ func registerWazePassedSteps(sc *godog.ScenarioContext, rw *routingWorld) *wazeP
 			return fmt.Errorf("no position named %q", where)
 		}
 		p.n++
-		rw.app.dropTrailPoint(fx[0], fx[1], trailSourceChester, time.Now().Add(time.Duration(p.n)*time.Second))
+		rw.app.dropTrailPoint(rw.app.activeSlug(), fx[0], fx[1], trailSourceChester, time.Now().Add(time.Duration(p.n)*time.Second))
 		return nil
 	})
 	sc.Step(`^the phone sends a position from the private start's real door$`, func() error {
 		p.n++
-		rw.app.dropTrailPoint(40.1234, -100.4321, trailSourceChester, time.Now().Add(time.Duration(p.n)*time.Second))
+		rw.app.dropTrailPoint(rw.app.activeSlug(), 40.1234, -100.4321, trailSourceChester, time.Now().Add(time.Duration(p.n)*time.Second))
 		return nil
 	})
 	sc.Step(`^the driver reads the Ride page$`, func() error {

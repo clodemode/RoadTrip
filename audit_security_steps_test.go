@@ -41,9 +41,15 @@ type auditWorld struct {
 	orig   string
 	thumb  string
 	melted string
+
+	// concurrent_travellers.feature shares this world (its steps overlap
+	// these by wording): the posts on each ride before a write, by ride slug,
+	// and the title of the post just sent.
+	beforeBy map[string]int
+	sent     string
 }
 
-func initAuditSecurityScenarios(t *testing.T, sc *godog.ScenarioContext) {
+func initAuditSecurityScenarios(t *testing.T, sc *godog.ScenarioContext) *auditWorld {
 	w := &auditWorld{t: t}
 	sc.Before(func(ctx context.Context, _ *godog.Scenario) (context.Context, error) {
 		*w = auditWorld{t: t, users: map[string]*http.Cookie{}, devices: map[string]*http.Cookie{}}
@@ -70,8 +76,10 @@ func initAuditSecurityScenarios(t *testing.T, sc *godog.ScenarioContext) {
 	})
 	sc.Step(`^bob sends a new post to "([^"]*)"$`, func(addr string) error {
 		w.before = w.shownPosts()
+		w.snapshotRides() // concurrent_travellers.feature reads every ride's count
+		w.sent = "written by bob"
 		addr = strings.ReplaceAll(addr, "SECOND", w.second)
-		w.rec = doAs(t, w.app, w.users["bob"], "POST", addr, url.Values{"kind": {"note"}, "title": {"written by bob"}, "body": {"x"}})
+		w.rec = postNote(t, w.app, w.users["bob"], "", addr, w.sent)
 		return nil
 	})
 	sc.Step(`^the site answers (\d+)$`, func(code int) error {
@@ -83,6 +91,24 @@ func initAuditSecurityScenarios(t *testing.T, sc *godog.ScenarioContext) {
 	sc.Step(`^the ride the site shows has no new post$`, func() error {
 		if n := w.shownPosts(); n != w.before {
 			return fmt.Errorf("the shown ride had %d post(s) and now has %d", w.before, n)
+		}
+		return nil
+	})
+	sc.Step(`^the second ride has bob's post$`, func() error {
+		ps, err := w.app.store.Posts(w.second, 0)
+		if err != nil {
+			return err
+		}
+		for _, p := range ps {
+			if p.Title == w.sent {
+				return nil
+			}
+		}
+		return fmt.Errorf("the second ride does not hold %q (answer %d: %s)", w.sent, w.rec.Code, firstLine(w.rec.Body.String()))
+	})
+	sc.Step(`^the second ride has Chester preferences$`, func() error {
+		if _, ok := w.app.store.Meta(metaPrefsKey(w.second)); !ok {
+			return fmt.Errorf("the second ride has no preferences (answer %d)", w.rec.Code)
 		}
 		return nil
 	})
@@ -458,6 +484,23 @@ func initAuditSecurityScenarios(t *testing.T, sc *godog.ScenarioContext) {
 		}
 		return nil
 	})
+	return w
+}
+
+// snapshotRides records how many posts each ride holds.
+func (w *auditWorld) snapshotRides() {
+	w.beforeBy = map[string]int{}
+	rides, err := w.app.store.Rides()
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	for _, c := range rides {
+		ps, err := w.app.store.Posts(c.Slug, 0)
+		if err != nil {
+			w.t.Fatal(err)
+		}
+		w.beforeBy[c.Slug] = len(ps)
+	}
 }
 
 func firstLine(s string) string {

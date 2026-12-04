@@ -2,6 +2,7 @@ package main
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -27,17 +28,33 @@ func ridesApp(t *testing.T) (app *App, ann, bob, admin *http.Cookie) {
 	return
 }
 
-// A driver's reads and writes on a ride they are not on are refused; on their
-// own ride they work; an admin and the push token are on every ride.
+// shownPostCount is how many posts the ride the site shows holds.
+func shownPostCount(t *testing.T, app *App) int {
+	t.Helper()
+	ps, err := app.store.Posts(app.activeSlug(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(ps)
+}
+
+// A driver on no ride is refused every driver read and write; a driver of
+// another ride works on that ride (my ride, my_ride.go) and nothing they send
+// reaches the ride the site shows; an admin and the push token are on every
+// ride. Concurrent travellers, 2026-12-03: bob used to get a 403 here too.
 func TestDriverIsRefusedOnARideTheyAreNotAssignedTo(t *testing.T) {
 	app, ann, bob, admin := ridesApp(t)
+	zed := asUser(t, app, "zed", roleEditor)
+	if err := app.auth.users.setRides("zed", []string{}); err != nil {
+		t.Fatal(err)
+	}
 	reads := []string{"/route.geojson", "/driver/post", "/driver/posts.json", "/driver/lodging"}
 	for _, p := range reads {
 		if w := doAs(t, app, ann, "GET", p, nil); w.Code != http.StatusOK {
 			t.Errorf("ann (on the ride) GET %s: %d, want 200", p, w.Code)
 		}
-		if w := doAs(t, app, bob, "GET", p, nil); w.Code != http.StatusForbidden {
-			t.Errorf("bob (not on the ride) GET %s: %d, want 403", p, w.Code)
+		if w := doAs(t, app, zed, "GET", p, nil); w.Code != http.StatusForbidden {
+			t.Errorf("zed (on no ride) GET %s: %d, want 403", p, w.Code)
 		}
 		if w := doAs(t, app, admin, "GET", p, nil); w.Code != http.StatusOK {
 			t.Errorf("admin GET %s: %d, want 200", p, w.Code)
@@ -46,49 +63,73 @@ func TestDriverIsRefusedOnARideTheyAreNotAssignedTo(t *testing.T) {
 			t.Errorf("push token GET %s: %d, want 200", p, w.Code)
 		}
 	}
+	// bob's posts.json is his own ride's: none of the shown ride's posts.
+	if w := doAs(t, app, bob, "GET", "/driver/posts.json", nil); w.Code != http.StatusOK || strings.Contains(w.Body.String(), fixtureSlug) {
+		t.Errorf("bob's posts.json: %d, or it names the shown ride", w.Code)
+	}
 	writes := []string{"/driver/post", "/driver/lodging", "/driver/plan", "/driver/checkpoint/1/arrive",
 		"/driver/post/1/delete", "/driver/post/1/pin", "/driver/post/1/edit"}
+	before := shownPostCount(t, app)
 	for _, p := range writes {
-		if w := doAs(t, app, bob, "POST", p, url.Values{"x": {"1"}}); w.Code != http.StatusForbidden {
-			t.Errorf("bob POST %s: %d, want 403", p, w.Code)
+		if w := doAs(t, app, zed, "POST", p, url.Values{"x": {"1"}}); w.Code != http.StatusForbidden {
+			t.Errorf("zed POST %s: %d, want 403", p, w.Code)
 		}
+		_ = postNote(t, app, bob, "", p, "written by bob")
 		if w := doAs(t, app, ann, "POST", p, url.Values{"x": {"1"}}); w.Code == http.StatusForbidden {
 			t.Errorf("ann POST %s: refused as not her ride", p)
 		}
 	}
-	if w := doAs(t, app, bob, "GET", "/driver/post/1/edit", nil); w.Code != http.StatusForbidden {
-		t.Errorf("bob GET post edit: %d, want 403", w.Code)
+	if got := shownPostCount(t, app); got != before {
+		t.Errorf("the shown ride went from %d post(s) to %d while bob wrote", before, got)
+	}
+	if w := doAs(t, app, zed, "GET", "/driver/post/1/edit", nil); w.Code != http.StatusForbidden {
+		t.Errorf("zed GET post edit: %d, want 403", w.Code)
 	}
 }
 
-// Naming a ride in the address changes nothing: the ride is the one the site
-// shows. Bob is on the other ride, and naming it must not let him onto this one
-// (it used to: the named ride was checked and the shown ride was written).
+// Naming a ride in the address changes nothing: a request works on its
+// sender's own ride. Naming the shown ride lets neither a driver on no ride
+// in, nor a driver of another ride write to it (it used to: the named ride was
+// checked and the shown ride was written).
 func TestDriverCannotReachAnotherRideByNamingIt(t *testing.T) {
 	app, ann, bob, _ := ridesApp(t)
 	other := app.rideSlug
+	zed := asUser(t, app, "zed", roleEditor)
+	if err := app.auth.users.setRides("zed", []string{}); err != nil {
+		t.Fatal(err)
+	}
 	if w := doAs(t, app, ann, "GET", "/driver/posts.json?ride="+other, nil); w.Code != http.StatusOK {
 		t.Errorf("ann on the shown ride, naming %s: %d, want 200 (the name is ignored)", other, w.Code)
 	}
-	for _, p := range []string{"/driver/posts.json?ride=" + other, "/driver/post?ride=" + other, "/route.geojson?ride=" + other} {
-		if w := doAs(t, app, bob, "GET", p, nil); w.Code != http.StatusForbidden {
-			t.Errorf("bob naming his own ride on GET %s: %d, want 403", p, w.Code)
+	for _, p := range []string{"/driver/posts.json?ride=" + fixtureSlug, "/driver/post?ride=" + fixtureSlug, "/route.geojson?ride=" + fixtureSlug} {
+		if w := doAs(t, app, zed, "GET", p, nil); w.Code != http.StatusForbidden {
+			t.Errorf("zed naming the shown ride on GET %s: %d, want 403", p, w.Code)
 		}
 	}
-	if w := doAs(t, app, bob, "POST", "/driver/post?ride="+other, url.Values{"x": {"1"}}); w.Code != http.StatusForbidden {
-		t.Errorf("bob POST /driver/post?ride=%s: %d, want 403", other, w.Code)
+	if w := doAs(t, app, bob, "GET", "/driver/posts.json?ride="+fixtureSlug, nil); strings.Contains(w.Body.String(), fixtureSlug) {
+		t.Errorf("bob naming the shown ride was answered from it")
+	}
+	before := shownPostCount(t, app)
+	_ = postNote(t, app, bob, "", "/driver/post?ride="+fixtureSlug, "written by bob")
+	if got := shownPostCount(t, app); got != before {
+		t.Errorf("bob POST /driver/post?ride=%s reached the shown ride", fixtureSlug)
 	}
 }
 
-// The nav and tool bar show a driver only what their ride has.
+// The nav and tool bar show a driver only what their ride has: a driver on no
+// ride gets no tools; bob's front page is his own ride, not the shown one.
 func TestNavShowsOnlyTheDriversRides(t *testing.T) {
 	app, ann, bob, admin := ridesApp(t)
+	zed := asUser(t, app, "zed", roleEditor)
+	if err := app.auth.users.setRides("zed", []string{}); err != nil {
+		t.Fatal(err)
+	}
 	tools := []string{`href="/driver/post"`}
 	for _, c := range []struct {
 		who  string
 		ck   *http.Cookie
 		want bool
-	}{{"ann", ann, true}, {"bob", bob, false}, {"admin", admin, true}} {
+	}{{"ann", ann, true}, {"zed", zed, false}, {"admin", admin, true}} {
 		home := doAs(t, app, c.ck, "GET", "/", nil).Body.String()
 		for _, l := range tools {
 			if got := strings.Contains(home, l); got != c.want {
@@ -96,10 +137,19 @@ func TestNavShowsOnlyTheDriversRides(t *testing.T) {
 			}
 		}
 	}
+	shown, err := app.store.Ride(fixtureSlug)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if home := doAs(t, app, bob, "GET", "/", nil).Body.String(); strings.Contains(home, `<span class="mast-title">`+shown.Name+`<`) {
+		t.Errorf("bob's front page is the shown ride, not his own")
+	}
 }
 
 // A driver with no assignment list (written before assignment) keeps the active
-// ride; boot pins that list; a later switch of the active ride then refuses them.
+// ride; boot pins that list; a later switch of the active ride leaves them on
+// the ride they were pinned to (it used to refuse them: the site switch now
+// moves only what a visitor sees).
 func TestLegacyUserKeepsTheActiveRideAndIsPinned(t *testing.T) {
 	app := activeTripApp(t)
 	old := asUser(t, app, "old", roleEditor)
@@ -120,8 +170,13 @@ func TestLegacyUserKeepsTheActiveRideAndIsPinned(t *testing.T) {
 		t.Errorf("second migrate pinned %d, want 0", n)
 	}
 	postForm(t, app, "/driver/ride/active", url.Values{"slug": {app.rideSlug}})
-	if w := doAs(t, app, old, "GET", "/driver/lodging", nil); w.Code != http.StatusForbidden {
-		t.Errorf("after the active ride moved, the pinned user: %d, want 403", w.Code)
+	if w := doAs(t, app, old, "GET", "/driver/lodging", nil); w.Code != http.StatusOK {
+		t.Errorf("after the active ride moved, the pinned user: %d, want 200", w.Code)
+	}
+	req := httptest.NewRequest("GET", "/driver", nil)
+	req.AddCookie(old)
+	if got := app.myRide(req); got != fixtureSlug {
+		t.Errorf("after the active ride moved, the pinned user works on %s, want %s", got, fixtureSlug)
 	}
 }
 

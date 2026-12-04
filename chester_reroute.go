@@ -64,24 +64,24 @@ func signed1(v float64) string {
 	return fmt.Sprintf("%+.1f", v)
 }
 
-// routePlan is the active plan when it has route choices, else nil.
-func (a *App) routePlan() *planState {
-	st, err := a.loadPlan()
+// routePlan is ride slug's plan when it has route choices, else nil.
+func (a *App) routePlan(slug string) *planState {
+	st, err := a.loadPlanSlug(slug)
 	if err != nil || !st.HasFile || len(st.Doc.Options) == 0 {
 		return nil
 	}
 	return st
 }
 
-// hasRouteChoices is whether the active trip has route choices to switch among.
-func (a *App) hasRouteChoices() bool { return a.routePlan() != nil }
+// hasRouteChoices is whether trip slug has route choices to switch among.
+func (a *App) hasRouteChoices(slug string) bool { return a.routePlan(slug) != nil }
 
 // routeChoices builds the ROUTE CHOICES block and keeps what the validator
 // needs on cx. It is empty (and the tool is not offered) unless the active
 // ride has a trip file with options. No coordinate and nothing private goes
 // into it: ids, titles, labels, plan estimates and the guard's own reasons.
 func (a *App) routeChoices(cx *chesterContext, legs []Leg, di dayInfo) string {
-	st := a.routePlan()
+	st := a.routePlan(cx.Ride)
 	if st == nil {
 		return ""
 	}

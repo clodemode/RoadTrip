@@ -130,6 +130,14 @@
     <p class="hud-s">The server holds the position for you on every page and device, until you stop it. The phone&rsquo;s GPS is not asked.</p>
   </details>{{end}}
 
+  {{with .MyTrips}}<section class="my-trips" aria-label="My trips">
+    <h2 class="hud-k">My trips</h2>
+    <ul class="my-trip-list">{{range .}}
+      <li class="my-trip{{if .Mine}} mine{{end}}"><span class="my-trip-name">{{.Name}}</span> <span class="trip-state {{.State}}">{{.State}}</span>{{if .StartDate}} <span class="hud-s">{{.StartDate}}</span>{{end}}
+        {{if .Mine}}<span class="hud-s" aria-current="true">working on it</span>{{else}}<form method="post" action="/driver/ride/mine" class="my-trip-pick"><input type="hidden" name="ride" value="{{.Slug}}"><button class="btn btn-sm btn-outline-dark">Work on this trip</button></form>{{end}}</li>{{end}}
+    </ul>
+  </section>{{end}}
+
   <nav class="hud-tools hud-right" aria-label="Driver tools, right">
     <a class="hud-tool" href="/plan"><span class="hud-ico" aria-hidden="true">&#128506;</span>Plan</a>
     {{if .Driver}}<a class="hud-tool" href="/driver/today"><span class="hud-ico" aria-hidden="true">&#128339;</span>Today</a>{{end}}

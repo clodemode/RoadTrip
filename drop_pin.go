@@ -30,7 +30,7 @@ func (a *App) dropPin(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"status": "refused", "error": "no position from the phone"})
 		return
 	}
-	if !a.dropTrailPoint(lat, lng, trailSourcePin, time.Now()) {
+	if !a.dropTrailPoint(a.myRide(r), lat, lng, trailSourcePin, time.Now()) {
 		writeJSON(w, http.StatusConflict, map[string]any{"status": "refused", "error": "no trip is under way to pin it on"})
 		return
 	}
