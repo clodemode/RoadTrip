@@ -268,7 +268,7 @@ sign-in page or a 401 without a credential, a 403 for a driver).
 | `GET /driver/backup/fingerprint` | `{"fingerprint":"<64 hex>","commit":"<sha or empty>","at":"<RFC3339 UTC>","db":{"tables":N,"rows":N},"files":{"count":N,"bytes":N}}` |
 | `POST /driver/backup/capture` | the manifest, below |
 | `GET /driver/backup/capture/<id>/blob/<sha256>` | the bytes of the file with that hash in that capture, streamed with `Content-Length` |
-| `POST /driver/backup/capture/<id>/release` | `{"status":"released"}`; the capture and its database copy are gone |
+| `POST /driver/backup/capture/<id>/release` | `{"status":"released"}`; the capture and its copies are gone |
 
 The manifest:
 
@@ -289,14 +289,37 @@ The manifest:
   database with its `-wal`, `-shm` and `-journal`. Files are hashed as a
   stream, 64 KB at a time, so a capture of a few hundred megabytes of media
   stays small in memory.
-- **A blob** is hashed again from the file before it is sent: a file that
-  changed since the manifest was built is a 409 (take a new capture), and a
-  file that changes while it is being sent cuts the response short. A client
-  never receives other bytes under a hash.
+- **Side files are copied when the capture is taken.** Every listed file
+  outside `media/` and `photo-holding/` (`tokens.json`, `users.json`,
+  `private.json`, trips, `melt/`) is copied, as a stream, into the capture's
+  own directory, `$DATA_DIR/tmp/backup-<id>/`, beside the database copy; its
+  hash is the copy's, and its blob is served from the copy. The running site
+  rewrites these files at any time (a client token's use is stamped in
+  `tokens.json` at most once a minute, including the backup client's own),
+  so a capture that takes longer than that still hands over each one as it
+  was at capture time.
+- **The copy bound.** One side file is copied only up to 8 MB, and one
+  capture's side files only up to 32 MB in all (today they total well under
+  5 MB: the melt log rotates at 2 MB and a trip document is at most 4 MB).
+  A side file past the bound is not copied: it is listed and served from the
+  live file like a photo, and the log says so by path. At most two captures
+  are held, so the copies never take more than about 64 MB of the volume
+  beyond the two database copies.
+- **Photos are served from the live file.** A file under `media/` or
+  `photo-holding/` is written once and only ever moved or deleted (removing
+  a photo moves it to `photo-holding/`, the undo moves it back, the end of
+  the undo window deletes it; the one rewrite in place, the
+  `media_gps_stripped_v1` sweep, runs once at boot, before any capture can
+  be taken). So a photo is not copied: its blob is hashed again from the
+  live file before it is sent, a photo moved, deleted or changed since the
+  manifest was built is a 409 (take a new capture), and one that changes
+  while it is being sent cuts the response short. A client never receives
+  other bytes under a hash.
 - **Held** for 2 hours and at most 2 at once: a third capture drops the
   oldest. An expired, released or unknown capture, or a hash a capture does
-  not hold, is a 404. The database copies live in `$DATA_DIR/tmp`, which boot
-  empties.
+  not hold, is a 404. A capture's directory, its database copy and its side
+  file copies, is removed when it is released, expires or is dropped by the
+  third; `$DATA_DIR/tmp` is emptied at boot.
 - **The fingerprint** in the manifest is the one the fingerprint route gave
   at the start of the capture, so a write during a capture moves the next
   fingerprint and is caught by the next capture.
