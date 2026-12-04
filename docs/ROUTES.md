@@ -59,8 +59,8 @@ files it renders with.
 | `GET /driver/rides.json` | every ride, its row counts, and which one is showing; an admin or the push token |
 | `GET /driver/backup/fingerprint` | a cheap fingerprint of the data directory, with table, row, file and byte counts; an admin, the push token or a client token, a backup-scoped one included (see [Backup](OPERATIONS.md#backup)) |
 | `POST /driver/backup/capture` | take a capture: the manifest of every file with its size and sha256, the database as SQLite's own copy, held for 2 hours; same gate |
-| `GET /driver/backup/capture/{id}/blob/{sha256}` | one file of a capture by its hash; 409 when it changed since the manifest, 404 for an unknown, released or expired capture or a hash it does not hold; same gate |
-| `POST /driver/backup/capture/{id}/release` | free a capture and its database copy; 404 after; same gate |
+| `GET /driver/backup/capture/{id}/blob/{sha256}` | one file of a capture by its hash, a side file from the copy taken with the capture; 409 when a photo changed since the manifest, 404 for an unknown, released or expired capture or a hash it does not hold; same gate |
+| `POST /driver/backup/capture/{id}/release` | free a capture and its copies; 404 after; same gate |
 | `POST /driver/plan` | save a plan selection or start date |
 | `POST /driver/routing` | add a routing point for the navigation link |
 | `POST /driver/freelance/mode`, `…/dest`, `…/picks` | the free-drive mode: no plan, an optional destination |

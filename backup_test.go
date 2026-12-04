@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -72,5 +74,61 @@ func TestLogPathLeavesOutABlobHash(t *testing.T) {
 		if logPath(p) != p {
 			t.Errorf("logPath changed %q to %q", p, logPath(p))
 		}
+	}
+}
+
+func TestBackupLiveIsPhotoBytesOnly(t *testing.T) {
+	for rel, want := range map[string]bool{
+		"media/2026/09/abcdef.jpg":        true,
+		"photo-holding/7/original.jpg":    true,
+		"tokens.json":                     false,
+		"users.json":                      false,
+		"private.json":                    false,
+		"trips/sample-loop.geojson":       false,
+		"melt/roadtrip.jsonl":             false,
+		"mediax/held.jpg":                 false,
+		"photo-holdingx/7/original.jpg":   false,
+		"notes/media/not-a-photo.bin":     false,
+		"trips/photo-holding/not-a-photo": false,
+		"media":                           false,
+		"photo-holding":                   false,
+		"melt/media/not-a-photo.jsonl":    false,
+		"trips/media-invented.geojson":    false,
+		"photo-holding.json":              false,
+		"media.json":                      false,
+		"media/":                          true,
+		"photo-holding/":                  true,
+		"tmp/media/whatever":              false,
+		"lost+found/media/whatever":       false,
+	} {
+		if got := backupLive(rel); got != want {
+			t.Errorf("backupLive(%q) = %v, want %v", rel, got, want)
+		}
+	}
+}
+
+func TestCopyFileAtAndPastItsLimit(t *testing.T) {
+	src, dir := t.TempDir(), t.TempDir()
+	p := filepath.Join(src, "side.json")
+	body := []byte(`{"invented":true}`)
+	if err := os.WriteFile(p, body, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, backupBufSize)
+	dst, sum, n, whole, err := copyFile(p, dir, int64(len(body)), buf)
+	if err != nil || !whole || n != int64(len(body)) || sum != sha256Hex(body) || dst != filepath.Join(dir, sum) {
+		t.Fatalf("at its limit: %q %q %d %v %v", dst, sum, n, whole, err)
+	}
+	if got, err := os.ReadFile(dst); err != nil || string(got) != string(body) {
+		t.Fatalf("the copy holds %q (%v)", got, err)
+	}
+	if err := os.Remove(dst); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, whole, err := copyFile(p, dir, int64(len(body))-1, buf); err != nil || whole {
+		t.Fatalf("past its limit: whole %v, err %v", whole, err)
+	}
+	if left, _ := os.ReadDir(dir); len(left) != 0 {
+		t.Fatalf("a refused copy left %d file(s) behind", len(left))
 	}
 }

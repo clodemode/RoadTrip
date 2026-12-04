@@ -4,8 +4,9 @@ package main
 // container-captures-the-whole-volume-proves-it-and-every-kate-is-born-from-
 // a-proven-backup). Four keeper routes under /driver/backup/: a cheap
 // fingerprint of the data directory, a capture (a manifest of every file with
-// its sha256 and the database as a copy SQLite made itself), each file of a
-// capture by its hash, and a release. docs/OPERATIONS.md, "Backup", is the
+// its sha256, the database as a copy SQLite made itself and every file outside
+// media/ and photo-holding/ copied as it was), each file of a capture by its
+// hash, and a release. docs/OPERATIONS.md, "Backup", is the
 // contract.
 
 import (
@@ -36,7 +37,18 @@ const (
 	backupMaxHeld = 2
 	backupDBName  = "roadtrip.sqlite3"
 	backupBufSize = 64 << 10
+
+	// A side file is copied into the capture only up to these bounds; past
+	// them it is served from the live file, as a photo is.
+	backupCopyMax   = 8 << 20
+	backupCopyTotal = 32 << 20
 )
+
+// backupLive is whether a file is served from the live file rather than a
+// copy: photo bytes, which are written once and only ever moved or deleted.
+func backupLive(rel string) bool {
+	return strings.HasPrefix(rel, "media/") || strings.HasPrefix(rel, photoHoldDir+"/")
+}
 
 type backupFile struct {
 	Path   string `json:"path"`
@@ -67,7 +79,7 @@ type backupManifest struct {
 type backupCapture struct {
 	manifest backupManifest
 	taken    time.Time
-	dbCopy   string
+	dir      string // $DATA_DIR/tmp/backup-<id>: the database copy and the side files
 	bySHA    map[string]backupFile
 }
 
@@ -97,8 +109,8 @@ func (k *backupKeeper) dropLocked(c *backupCapture) {
 			break
 		}
 	}
-	if err := os.Remove(c.dbCopy); err != nil && !os.IsNotExist(err) {
-		log.Printf("backup: could not remove the database copy of %s: %v", c.manifest.Capture, err)
+	if err := os.RemoveAll(c.dir); err != nil {
+		log.Printf("backup: could not remove the copies of %s: %v", c.manifest.Capture, err)
 	}
 }
 
@@ -360,6 +372,40 @@ func (a *App) fingerprint() (backupPrint, error) {
 	return p, nil
 }
 
+// copyFile copies abs into dir, hashing the bytes as they are written, and
+// names the copy by its sha256. A file that grows past limit while it is read
+// is not copied: whole is false and nothing is left behind.
+func copyFile(abs, dir string, limit int64, buf []byte) (dst, sum string, n int64, whole bool, err error) {
+	in, err := os.Open(abs)
+	if err != nil {
+		return "", "", 0, false, err
+	}
+	defer in.Close()
+	out, err := os.CreateTemp(dir, ".copy-*")
+	if err != nil {
+		return "", "", 0, false, err
+	}
+	tmp := out.Name()
+	defer os.Remove(tmp) // a no-op once it is renamed
+	h := sha256.New()
+	n, err = io.CopyBuffer(io.MultiWriter(out, h), io.LimitReader(in, limit+1), buf)
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return "", "", 0, false, err
+	}
+	if n > limit {
+		return "", "", n, false, nil
+	}
+	sum = hex.EncodeToString(h.Sum(nil))
+	dst = filepath.Join(dir, sum)
+	if err := os.Rename(tmp, dst); err != nil {
+		return "", "", 0, false, err
+	}
+	return dst, sum, n, true, nil
+}
+
 func hashFile(abs string, buf []byte) (string, int64, error) {
 	f, err := os.Open(abs)
 	if err != nil {
@@ -420,7 +466,8 @@ func newCaptureID(now time.Time) string {
 // capture builds a manifest: the fingerprint first, so a write that lands
 // during the capture moves the next fingerprint and is captured next time;
 // then the database as a copy SQLite makes itself (VACUUM INTO); then every
-// file, hashed as a stream.
+// file, hashed as a stream: a side file from a copy made now, within the
+// bounds, and a photo from the live file.
 func (a *App) capture() (*backupCapture, error) {
 	k := a.backupKeeper()
 	fp, err := a.fingerprint()
@@ -433,34 +480,57 @@ func (a *App) capture() (*backupCapture, error) {
 	if err := os.MkdirAll(tmp, 0o755); err != nil {
 		return nil, err
 	}
-	c := &backupCapture{taken: now, dbCopy: filepath.Join(tmp, "backup-"+id+".sqlite3"), bySHA: map[string]backupFile{}}
+	c := &backupCapture{taken: now, dir: filepath.Join(tmp, "backup-"+id), bySHA: map[string]backupFile{}}
+	if err := os.Mkdir(c.dir, 0o700); err != nil {
+		return nil, err
+	}
 	ok := false
 	defer func() {
 		if !ok {
-			os.Remove(c.dbCopy)
+			os.RemoveAll(c.dir)
 		}
 	}()
-	if _, err := a.store.db.Exec(`VACUUM INTO '` + strings.ReplaceAll(c.dbCopy, "'", "''") + `'`); err != nil {
+	dbCopy := filepath.Join(c.dir, backupDBName)
+	if _, err := a.store.db.Exec(`VACUUM INTO '` + strings.ReplaceAll(dbCopy, "'", "''") + `'`); err != nil {
 		return nil, fmt.Errorf("vacuum into: %w", err)
 	}
-	ic, tables, err := checkCopy(c.dbCopy)
+	ic, tables, err := checkCopy(dbCopy)
 	if err != nil {
 		return nil, fmt.Errorf("database copy: %w", err)
 	}
 	buf := make([]byte, backupBufSize)
-	sum, n, err := hashFile(c.dbCopy, buf)
+	sum, n, err := hashFile(dbCopy, buf)
 	if err != nil {
 		return nil, err
 	}
-	fi, err := os.Stat(c.dbCopy)
+	fi, err := os.Stat(dbCopy)
 	if err != nil {
 		return nil, err
 	}
-	dbFile := backupFile{Path: backupDBName, Bytes: n, SHA256: sum, abs: c.dbCopy, mtime: fi.ModTime()}
+	dbFile := backupFile{Path: backupDBName, Bytes: n, SHA256: sum, abs: dbCopy, mtime: fi.ModTime()}
 	files := []backupFile{dbFile}
+	var copied int64
 	err = a.backupWalk(nil, func(rel, abs string, fi fs.FileInfo) error {
 		if rel == backupDBName {
 			return nil
+		}
+		if !backupLive(rel) {
+			room := min(int64(backupCopyMax), backupCopyTotal-copied)
+			if fi.Size() <= room {
+				cp, sum, n, whole, err := copyFile(abs, c.dir, room, buf)
+				if errors.Is(err, fs.ErrNotExist) {
+					return nil
+				}
+				if err != nil {
+					return err
+				}
+				if whole {
+					copied += n
+					files = append(files, backupFile{Path: rel, Bytes: n, SHA256: sum, abs: cp, mtime: fi.ModTime()})
+					return nil
+				}
+			}
+			log.Printf("backup capture %s: %s (%d bytes) is past the copy bound, served from the live file", id, rel, fi.Size())
 		}
 		sum, n, err := hashFile(abs, buf)
 		if err != nil {
