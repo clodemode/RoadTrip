@@ -14,7 +14,7 @@ import (
 // own secret and an admin pastes only its sha256 here.
 
 type tokenRow struct {
-	Label, Ride, Created, Expires, LastUsed, State string
+	Label, Ride, Scope, Created, Expires, LastUsed, State string
 }
 
 func (a *App) tokensView(w http.ResponseWriter, r *http.Request, status int, extra map[string]any) {
@@ -22,8 +22,11 @@ func (a *App) tokensView(w http.ResponseWriter, r *http.Request, status int, ext
 	stamp := func(t time.Time) string { return t.UTC().Format("2006-01-02 15:04 UTC") }
 	var rows []tokenRow
 	for _, t := range a.auth.tokens.list() {
-		row := tokenRow{Label: t.Label, Ride: t.Ride, Created: stamp(t.CreatedAt) + " by " + t.CreatedBy,
+		row := tokenRow{Label: t.Label, Ride: t.Ride, Scope: "every keeper route", Created: stamp(t.CreatedAt) + " by " + t.CreatedBy,
 			Expires: stamp(t.ExpiresAt), LastUsed: "never", State: t.State(now)}
+		if t.Scope != "" {
+			row.Scope = t.Scope
+		}
 		if t.LastUsedAt != nil {
 			row.LastUsed = stamp(*t.LastUsedAt)
 		}
@@ -59,6 +62,7 @@ func (a *App) tokensRegister(w http.ResponseWriter, r *http.Request) {
 	label := strings.TrimSpace(r.PostFormValue("label"))
 	hash := strings.TrimSpace(r.PostFormValue("hash"))
 	ride := strings.TrimSpace(r.PostFormValue("ride"))
+	scope := strings.TrimSpace(r.PostFormValue("scope"))
 	days := tokenDefaultDays
 	if v := strings.TrimSpace(r.PostFormValue("days")); v != "" {
 		n, err := strconv.Atoi(v)
@@ -68,6 +72,10 @@ func (a *App) tokensRegister(w http.ResponseWriter, r *http.Request) {
 		}
 		days = n
 	}
+	if scope == tokenScopeBackup && ride != "" {
+		refuse("A backup token cannot be bound to a trip.")
+		return
+	}
 	if ride != "" {
 		if _, err := a.store.Ride(ride); err != nil {
 			refuse("No ride " + ride + " in the database.")
@@ -75,13 +83,16 @@ func (a *App) tokensRegister(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	u, _ := a.auth.sessionUser(r)
-	if err := a.auth.tokens.register(label, hash, ride, u.Name, days); err != nil {
+	if err := a.auth.tokens.register(label, hash, ride, scope, u.Name, days); err != nil {
 		refuse(err.Error())
 		return
 	}
 	bound := "unbound"
 	if ride != "" {
 		bound = "bound to " + ride
+	}
+	if scope != "" {
+		bound += ", scope " + scope
 	}
 	log.Printf("client token registered: %s (%s, %d days) by %s", label, bound, days, u.Name)
 	http.Redirect(w, r, "/driver/tokens", http.StatusFound)

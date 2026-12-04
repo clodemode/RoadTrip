@@ -223,10 +223,11 @@ re-read when it changes, never in the repo or the image).
 2. **Register** on `/driver/tokens`, signed in as an admin: the label (the
    client's name: `a-z`, `0-9`, `.`, `_`, `-`), the hash (exactly 64
    lowercase hex characters), an optional trip, and days until it expires
-   (default 30, at most 90). A duplicate label or hash, an unknown trip or any
-   other bad field is a 400 and nothing is stored. The page lists each token
-   by label with its trip, created, expires, last used and state, and has
-   Revoke. It never shows or takes a secret.
+   (default 30, at most 90), and its scope: none (every keeper route) or
+   `backup` (see [Backup](#backup)). A duplicate label or hash, an unknown
+   trip, a backup token bound to a trip or any other bad field is a 400 and
+   nothing is stored. The page lists each token by label with its trip,
+   scope, created, expires, last used and state, and has Revoke. It never shows or takes a secret.
 3. **Use** it as the push token is used:
    ```bash
    S=https://your-site.example
@@ -235,8 +236,12 @@ re-read when it changes, never in the repo or the image).
    The secret goes from the Keychain straight into the header; it is never
    echoed or kept in a variable.
 
-What a client token may do: exactly what the push token may (`IsAuthed`,
-`requireKeeper`, `mayRide`), and nothing more. It is a machine, never an
+What a client token with no scope may do: exactly what the push token may
+(`IsAuthed`, `requireKeeper`, `mayRide`), and nothing more. A token whose
+scope is `backup` opens the four `/driver/backup/…` routes and nothing else:
+anywhere else it gets the same answer as a token nobody registered, and its
+use there is not stamped. A tokens file written before scopes existed loads
+with every token unscoped. It is a machine, never an
 admin: `/driver/users`, `/driver/tokens` and every other admin route refuse it,
 so no token can mint, list or revive a token. A token **bound to a trip**
 works on that trip: `myRide` for its requests is the bound trip (while it
@@ -248,6 +253,70 @@ final: that label and that hash are never registered again. Each use stamps
 `last_used_at` (at most once a minute), and the request log line ends
 `client=<label>`. A bearer value nothing matches ends the line
 `token=refused`; neither a token nor its hash is ever logged.
+
+## Backup
+
+Four routes hand a machine a proven copy of the whole data directory. They
+are keeper routes: an admin's session, the push token or any client token
+passes; a client token scoped `backup` passes here and nowhere else. A
+visitor, a signed-in driver who is not an admin, and an unknown, revoked or
+expired token get what they get on any other keeper route (a redirect to the
+sign-in page or a 401 without a credential, a 403 for a driver).
+
+| route | answer |
+|---|---|
+| `GET /driver/backup/fingerprint` | `{"fingerprint":"<64 hex>","commit":"<sha or empty>","at":"<RFC3339 UTC>","db":{"tables":N,"rows":N},"files":{"count":N,"bytes":N}}` |
+| `POST /driver/backup/capture` | the manifest, below |
+| `GET /driver/backup/capture/<id>/blob/<sha256>` | the bytes of the file with that hash in that capture, streamed with `Content-Length` |
+| `POST /driver/backup/capture/<id>/release` | `{"status":"released"}`; the capture and its database copy are gone |
+
+The manifest:
+
+```json
+{"capture":"<id>","at":"<RFC3339 UTC>","commit":"<sha or empty>","fingerprint":"<64 hex>",
+ "db":{"path":"roadtrip.sqlite3","sha256":"<64 hex>","bytes":N,"integrity_check":"ok","tables":{"<table>":N}},
+ "files":[{"path":"<relative to the data dir>","bytes":N,"sha256":"<64 hex>"}]}
+```
+
+- **The database** is a copy SQLite makes itself (`VACUUM INTO` a file under
+  `$DATA_DIR/tmp`), never the live file and its WAL. The copy is opened and
+  checked before the manifest is answered: `integrity_check` is its
+  `PRAGMA integrity_check` result and `tables` its row count per table. It
+  is listed in `files` as `roadtrip.sqlite3`.
+- **Every other regular file** under the data directory is listed: media,
+  trips, `private.json`, `users.json`, `tokens.json`, `melt/`,
+  `photo-holding/`. Not listed: `tmp/`, `lost+found/`, and the live
+  database with its `-wal`, `-shm` and `-journal`. Files are hashed as a
+  stream, 64 KB at a time, so a capture of a few hundred megabytes of media
+  stays small in memory.
+- **A blob** is hashed again from the file before it is sent: a file that
+  changed since the manifest was built is a 409 (take a new capture), and a
+  file that changes while it is being sent cuts the response short. A client
+  never receives other bytes under a hash.
+- **Held** for 2 hours and at most 2 at once: a third capture drops the
+  oldest. An expired, released or unknown capture, or a hash a capture does
+  not hold, is a 404. The database copies live in `$DATA_DIR/tmp`, which boot
+  empties.
+- **The fingerprint** in the manifest is the one the fingerprint route gave
+  at the start of the capture, so a write during a capture moves the next
+  fingerprint and is caught by the next capture.
+
+**What the fingerprint detects.** It is SHA-256 over every row of every
+table of the live database, read in rowid order with each value's type and
+bytes, followed by, for each file it covers, the path, size and modification
+time. So it moves on any insert, update or delete of a row (including a row an
+ordinary request writes), and on any file added,
+removed, resized or touched. It does not read media bytes, so a file
+rewritten with the same size and the same modification time is not seen;
+the capture's own hashes are the proof. It leaves out, as noise: `melt/`
+(trouble records), `tmp/` and `lost+found/`, and the `last_used_at` stamps in
+`tokens.json` (the file is covered by its content without them). Those
+exclusions apply to the fingerprint only; a capture still lists `melt/` and
+`tokens.json` as they are. Its cost is one read of the database (under a
+megabyte today) and one walk of the directory, no file contents.
+
+The request log names the client (`client=<label>`) and writes a blob's
+address without its hash, so the log never holds a capture's file list.
 
 ## Taking a census
 

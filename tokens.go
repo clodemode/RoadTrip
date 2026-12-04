@@ -18,6 +18,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -36,6 +37,10 @@ const (
 	tokenUseEvery = time.Minute
 )
 
+// tokenScopeBackup is the one scope a client token may have: it opens the
+// backup routes and nothing else. No scope is every route the push token opens.
+const tokenScopeBackup = "backup"
+
 var (
 	tokenHashRE  = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	tokenLabelRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,47}$`)
@@ -47,6 +52,7 @@ type ClientToken struct {
 	Label      string     `json:"label"`
 	Hash       string     `json:"hash"`
 	Ride       string     `json:"ride,omitempty"`
+	Scope      string     `json:"scope,omitempty"`
 	CreatedAt  time.Time  `json:"created_at"`
 	CreatedBy  string     `json:"created_by"`
 	ExpiresAt  time.Time  `json:"expires_at"`
@@ -63,6 +69,20 @@ func (t ClientToken) State(now time.Time) string {
 		return "expired"
 	}
 	return "active"
+}
+
+// isBackupPath reports whether p is one of the backup routes.
+func isBackupPath(p string) bool { return strings.HasPrefix(path.Clean("/"+p), "/driver/backup/") }
+
+// admits reports whether the token may be used on a request for reqPath.
+func (t ClientToken) admits(reqPath string) bool {
+	switch t.Scope {
+	case "":
+		return true
+	case tokenScopeBackup:
+		return isBackupPath(reqPath)
+	}
+	return false
 }
 
 // tokenHash is the hash a client registers for secret.
@@ -191,8 +211,12 @@ func (s *tokenStore) list() []ClientToken {
 
 // register adds a token. The label and the hash are each unique for good: a
 // revoked token's label or hash is never taken again, so revoking is final.
-func (s *tokenStore) register(label, hash, ride, by string, days int) error {
+func (s *tokenStore) register(label, hash, ride, scope, by string, days int) error {
 	switch {
+	case scope != "" && scope != tokenScopeBackup:
+		return errors.New("scope: none, or backup")
+	case scope == tokenScopeBackup && ride != "":
+		return errors.New("a backup token cannot be bound to a trip")
 	case !tokenLabelRE.MatchString(label):
 		return errors.New("label: 1 to 48 of a-z, 0-9, dot, dash or underscore, starting with a letter or digit")
 	case !tokenHashRE.MatchString(hash):
@@ -212,7 +236,7 @@ func (s *tokenStore) register(label, hash, ride, by string, days int) error {
 		}
 	}
 	now := s.now().UTC()
-	s.tokens = append(s.tokens, ClientToken{Label: label, Hash: hash, Ride: ride, CreatedAt: now, CreatedBy: by,
+	s.tokens = append(s.tokens, ClientToken{Label: label, Hash: hash, Ride: ride, Scope: scope, CreatedAt: now, CreatedBy: by,
 		ExpiresAt: now.Add(time.Duration(days) * 24 * time.Hour)})
 	return s.saveLocked()
 }
@@ -238,9 +262,9 @@ func (s *tokenStore) revoke(label string) error {
 	return errNoToken
 }
 
-// match returns the active token whose hash is sha256(secret), and stamps
-// its use at most once a minute.
-func (s *tokenStore) match(secret string) (ClientToken, bool) {
+// match returns the active token whose hash is sha256(secret) and whose scope
+// admits reqPath, and stamps its use at most once a minute.
+func (s *tokenStore) match(secret, reqPath string) (ClientToken, bool) {
 	s.refresh()
 	h := []byte(tokenHash(secret))
 	now := s.now()
@@ -251,7 +275,7 @@ func (s *tokenStore) match(secret string) (ClientToken, bool) {
 			idx = i
 		}
 	}
-	if idx < 0 || s.tokens[idx].State(now) != "active" {
+	if idx < 0 || s.tokens[idx].State(now) != "active" || !s.tokens[idx].admits(reqPath) {
 		s.mu.RUnlock()
 		return ClientToken{}, false
 	}
@@ -323,13 +347,15 @@ func bearerValue(r *http.Request) (string, bool) {
 	return got, got != ""
 }
 
-// clientToken is the registered, active client token this request carries.
+// clientToken is the registered, active client token this request carries,
+// when its scope admits the request's path. A backup token anywhere else is
+// the same as a token nobody registered.
 func (a *Auth) clientToken(r *http.Request) (ClientToken, bool) {
 	got, ok := bearerValue(r)
 	if !ok {
 		return ClientToken{}, false
 	}
-	t, ok := a.tokens.match(got)
+	t, ok := a.tokens.match(got, r.URL.Path)
 	if ok {
 		if n := noteOf(r); n != nil {
 			n.mu.Lock()

@@ -19,7 +19,7 @@ func TestTokenStoreWritesAtomicallyAndPrivately(t *testing.T) {
 		t.Fatal(err)
 	}
 	secret := strings.Repeat("ab", 32)
-	if err := s.register("laptop-a", tokenHash(secret), "", "kris", 30); err != nil {
+	if err := s.register("laptop-a", tokenHash(secret), "", "", "kris", 30); err != nil {
 		t.Fatal(err)
 	}
 	fi, err := os.Stat(filepath.Join(dir, tokensFile))
@@ -45,17 +45,17 @@ func TestTokenStoreRereadsAChangedFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	secret := strings.Repeat("cd", 32)
-	if err := a.register("laptop-a", tokenHash(secret), "", "kris", 30); err != nil {
+	if err := a.register("laptop-a", tokenHash(secret), "", "", "kris", 30); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := b.match(secret); !ok {
+	if _, ok := b.match(secret, "/driver"); !ok {
 		t.Fatal("the second store did not pick up the token the first registered")
 	}
 	if err := a.revoke("laptop-a"); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(10 * time.Millisecond)
-	if _, ok := b.match(secret); ok {
+	if _, ok := b.match(secret, "/driver"); ok {
 		t.Fatal("the second store still accepts a token the first revoked")
 	}
 }
@@ -65,18 +65,18 @@ func TestTokenUseIsStampedAtMostOnceAMinute(t *testing.T) {
 	at := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 	s.now = func() time.Time { return at }
 	secret := strings.Repeat("ef", 32)
-	if err := s.register("laptop-a", tokenHash(secret), "", "kris", 30); err != nil {
+	if err := s.register("laptop-a", tokenHash(secret), "", "", "kris", 30); err != nil {
 		t.Fatal(err)
 	}
-	s.match(secret)
+	s.match(secret, "/driver")
 	first := *s.list()[0].LastUsedAt
 	at = at.Add(30 * time.Second)
-	s.match(secret)
+	s.match(secret, "/driver")
 	if got := *s.list()[0].LastUsedAt; !got.Equal(first) {
 		t.Fatalf("a use 30 s later was stamped: %v", got)
 	}
 	at = at.Add(31 * time.Second)
-	s.match(secret)
+	s.match(secret, "/driver")
 	if got := *s.list()[0].LastUsedAt; !got.Equal(at) {
 		t.Fatalf("a use a minute later was not stamped: %v", got)
 	}
@@ -85,16 +85,16 @@ func TestTokenUseIsStampedAtMostOnceAMinute(t *testing.T) {
 func TestRevokedLabelAndHashAreNeverTakenAgain(t *testing.T) {
 	s := newTokenStore("")
 	h := tokenHash(strings.Repeat("01", 32))
-	if err := s.register("laptop-a", h, "", "kris", 30); err != nil {
+	if err := s.register("laptop-a", h, "", "", "kris", 30); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.revoke("laptop-a"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.register("laptop-b", h, "", "kris", 30); err == nil {
+	if err := s.register("laptop-b", h, "", "", "kris", 30); err == nil {
 		t.Fatal("a revoked hash was registered again")
 	}
-	if err := s.register("laptop-a", tokenHash(strings.Repeat("02", 32)), "", "kris", 30); err == nil {
+	if err := s.register("laptop-a", tokenHash(strings.Repeat("02", 32)), "", "", "kris", 30); err == nil {
 		t.Fatal("a revoked label was registered again")
 	}
 	if err := s.revoke("nobody"); err != errNoToken {
@@ -108,7 +108,7 @@ func TestRevokedLabelAndHashAreNeverTakenAgain(t *testing.T) {
 func TestClientTokenWithoutPushTokenAndTheLogLine(t *testing.T) {
 	app := tokenApp(t, "")
 	secret := strings.Repeat("9a", 32)
-	if err := app.auth.tokens.register("laptop-a", tokenHash(secret), "", "kris", 30); err != nil {
+	if err := app.auth.tokens.register("laptop-a", tokenHash(secret), "", "", "kris", 30); err != nil {
 		t.Fatal(err)
 	}
 	buf := captureLog(t)
@@ -133,7 +133,7 @@ func TestClientTokenWithoutPushTokenAndTheLogLine(t *testing.T) {
 func TestClientTokenIsNeverAnAdmin(t *testing.T) {
 	app := tokenApp(t, testToken)
 	secret := strings.Repeat("5c", 32)
-	if err := app.auth.tokens.register("laptop-a", tokenHash(secret), "", "kris", 30); err != nil {
+	if err := app.auth.tokens.register("laptop-a", tokenHash(secret), "", "", "kris", 30); err != nil {
 		t.Fatal(err)
 	}
 	req := httptest.NewRequest("GET", "/", nil)
