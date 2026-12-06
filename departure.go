@@ -4,6 +4,7 @@ import (
 	"log"
 	"math"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -13,6 +14,27 @@ import (
 // shows the car has left the start, or by the Traveling now button for a phone
 // that sends no position. Drive time, ETAs and leg timing read the stamp, so
 // they count from the departure alone.
+
+// departWords are the departure's words on the driver screen, the Ride page
+// and the change API's summary, chosen here and nowhere else. Kris ruled
+// 2026-12-06: Traveling now on every trip, a Road Trip included.
+type departWords struct {
+	Now     string `json:"now"`     // the button
+	Packing string `json:"packing"` // the line while the trip is open and the start not left
+}
+
+func departWordsFor() departWords {
+	return departWords{Now: "Traveling now", Packing: "Packing, not traveling yet"}
+}
+
+// tripKind is the trip's kind as the copy names it: an Island Trip for a
+// trip of planes and beaches (mode FLY), else a Road Trip.
+func tripKind(mode string) string {
+	if strings.EqualFold(strings.TrimSpace(mode), "FLY") {
+		return "Island Trip"
+	}
+	return "Road Trip"
+}
 
 // startLeaveKm is how far from the start a position must be to say the car has
 // left it. Half a kilometre is past a driveway and a car park, and well inside

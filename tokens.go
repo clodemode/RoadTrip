@@ -37,9 +37,25 @@ const (
 	tokenUseEvery = time.Minute
 )
 
-// tokenScopeBackup is the one scope a client token may have: it opens the
-// backup routes and nothing else. No scope is every route the push token opens.
-const tokenScopeBackup = "backup"
+// A client token's scope. backup opens the backup routes and nothing else.
+// read and change open the change API (change_handlers.go) and nothing else:
+// read plans the ops that write nothing (trip.read) and reads the audit,
+// change also plans and applies every op. No scope is every route the push
+// token opens, and never the change API, which names its caller.
+const (
+	tokenScopeBackup = "backup"
+	tokenScopeRead   = "read"
+	tokenScopeChange = "change"
+)
+
+// validTokenScope is the set register accepts: none, or one named above.
+func validTokenScope(s string) bool {
+	switch s {
+	case "", tokenScopeBackup, tokenScopeRead, tokenScopeChange:
+		return true
+	}
+	return false
+}
 
 var (
 	tokenHashRE  = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -74,13 +90,22 @@ func (t ClientToken) State(now time.Time) string {
 // isBackupPath reports whether p is one of the backup routes.
 func isBackupPath(p string) bool { return strings.HasPrefix(path.Clean("/"+p), "/driver/backup/") }
 
-// admits reports whether the token may be used on a request for reqPath.
+// isChangePath reports whether p is one of the change API's routes.
+func isChangePath(p string) bool {
+	return strings.HasPrefix(path.Clean("/"+p)+"/", changeAPIPrefix+"/")
+}
+
+// admits reports whether the token may be used on a request for reqPath. An
+// unscoped token is every route the push token opens except the change API;
+// a read or change token is the change API and nothing else.
 func (t ClientToken) admits(reqPath string) bool {
 	switch t.Scope {
 	case "":
-		return true
+		return !isChangePath(reqPath)
 	case tokenScopeBackup:
 		return isBackupPath(reqPath)
+	case tokenScopeRead, tokenScopeChange:
+		return isChangePath(reqPath)
 	}
 	return false
 }
@@ -213,8 +238,8 @@ func (s *tokenStore) list() []ClientToken {
 // revoked token's label or hash is never taken again, so revoking is final.
 func (s *tokenStore) register(label, hash, ride, scope, by string, days int) error {
 	switch {
-	case scope != "" && scope != tokenScopeBackup:
-		return errors.New("scope: none, or backup")
+	case !validTokenScope(scope):
+		return errors.New("scope: none, backup, read or change")
 	case scope == tokenScopeBackup && ride != "":
 		return errors.New("a backup token cannot be bound to a trip")
 	case !tokenLabelRE.MatchString(label):

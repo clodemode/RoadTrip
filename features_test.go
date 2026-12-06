@@ -75,6 +75,7 @@ func TestFeatures(t *testing.T) {
 				initConcurrentTravellerScenarios(t, sc, aw)
 				tw := initClientTokenScenarios(t, sc, aw)
 				initBackupCaptureScenarios(t, sc, aw, tw)
+				initChangeAPIScenarios(t, sc, aw, tw)
 				initTimeFlowScenarios(t, sc)
 				initNavigableScenarios(t, sc)
 				initSocialCardScenarios(t, sc)

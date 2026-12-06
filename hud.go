@@ -55,8 +55,10 @@ type hudView struct {
 	DriveStarted bool `json:"drive_started"`
 	// Opened is true once the trip was opened with a Start post and the car has
 	// not yet left: the screen reads "Packing, not traveling yet" (departure.go).
-	Opened    bool   `json:"opened"`
-	StartName string `json:"start_name,omitempty"`
+	Opened bool `json:"opened"`
+	// Depart is the departure's words (departWordsFor).
+	Depart    departWords `json:"depart"`
+	StartName string      `json:"start_name,omitempty"`
 
 	HasNext   bool   `json:"has_next"`
 	NextName  string `json:"next_name"`
@@ -378,6 +380,7 @@ func (a *App) hudData(slug string, now time.Time, lat, lng *float64, moving bool
 	}
 	h := buildHUDFor(rv.Ride, rv.Legs, now, lat, lng, moving, addr)
 	h.Opened = !h.DriveStarted && a.tripOpened(rv.Ride.Slug)
+	h.Depart = departWordsFor()
 	return h, rv.Legs, nil
 }
 

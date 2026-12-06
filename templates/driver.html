@@ -106,8 +106,8 @@
     </form>
     {{$nav := and .H.HasNext .H.DriveStarted (not .H.NavNone)}}
     <p class="hud-k" id="hud-k">{{if .H.DriveStarted}}Next{{else}}Drive{{end}}</p>
-    <p class="hud-next" id="hud-next">{{if .H.Opened}}Packing, not traveling yet{{else if not .H.DriveStarted}}Start &middot; {{.H.StartName}}{{else if .H.HasNext}}{{.H.NextName}}{{else}}No stop ahead{{end}}</p>
-    {{if and .Driver .H.Opened}}<form method="post" action="/driver/ride/depart"><button class="btn btn-primary btn-lg start-drive" id="hud-depart">Traveling now</button></form>
+    <p class="hud-next" id="hud-next">{{if .H.Opened}}{{.H.Depart.Packing}}{{else if not .H.DriveStarted}}Start &middot; {{.H.StartName}}{{else if .H.HasNext}}{{.H.NextName}}{{else}}No stop ahead{{end}}</p>
+    {{if and .Driver .H.Opened}}<form method="post" action="/driver/ride/depart"><button class="btn btn-primary btn-lg start-drive" id="hud-depart">{{.H.Depart.Now}}</button></form>
     {{else if and .Driver (not .H.DriveStarted)}}<a class="btn btn-primary btn-lg start-drive" href="/driver/post">Start the drive</a>{{end}}
     <p class="hud-dist"{{if not .H.DriveStarted}} hidden{{end}}><b id="hud-nextmi">{{.H.NextMiles}}</b> ahead</p>
     <p class="hud-s" id="hud-via"{{if not (and $nav .H.Via)}} hidden{{end}}>Navigate goes to <b id="hud-via-name">{{.H.Via}}</b> first</p>

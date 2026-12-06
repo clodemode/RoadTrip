@@ -26,7 +26,7 @@
     <label class="form-label d-block">Label (the client's name)<input class="form-control" name="label" required pattern="[a-z0-9][a-z0-9._-]{0,47}" autocomplete="off"></label>
     <label class="form-label d-block">SHA-256 of the client's secret (64 lowercase hex characters)<input class="form-control" name="hash" required pattern="[0-9a-f]{64}" autocomplete="off" spellcheck="false"></label>
     <label class="form-label d-block">Trip (blank: the ride the site shows)<select class="form-select" name="ride"><option value="">the ride the site shows</option>{{range .Rides}}<option value="{{.Slug}}">{{.Slug}}</option>{{end}}</select></label>
-    <label class="form-label d-block">Scope (backup: the backup routes and nothing else, never bound to a trip)<select class="form-select" name="scope"><option value="">every keeper route</option><option value="backup">backup</option></select></label>
+    <label class="form-label d-block">Scope (backup: the backup routes and nothing else, never bound to a trip; read: the change API's reads and its audit; change: the change API, plan and apply, and every read)<select class="form-select" name="scope"><option value="">every keeper route</option><option value="backup">backup</option><option value="read">read</option><option value="change">change</option></select></label>
     <label class="form-label d-block">Days until it expires (at most {{.MaxDays}})<input class="form-control" name="days" type="number" min="1" max="{{.MaxDays}}" value="{{.DefaultDays}}"></label>
     <button type="submit" class="btn btn-primary">Register</button>
   </form>
