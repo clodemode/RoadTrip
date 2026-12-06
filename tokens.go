@@ -38,10 +38,11 @@ const (
 )
 
 // A client token's scope. backup opens the backup routes and nothing else.
-// read and change open the change API (change_handlers.go) and nothing else:
+// read and change open the change API (change_handlers.go) and /mcp (mcp.go)
+// and nothing else:
 // read plans the ops that write nothing (trip.read) and reads the audit,
 // change also plans and applies every op. No scope is every route the push
-// token opens, and never the change API, which names its caller.
+// token opens, and never the change API or /mcp, which name their caller.
 const (
 	tokenScopeBackup = "backup"
 	tokenScopeRead   = "read"
@@ -96,16 +97,17 @@ func isChangePath(p string) bool {
 }
 
 // admits reports whether the token may be used on a request for reqPath. An
-// unscoped token is every route the push token opens except the change API;
-// a read or change token is the change API and nothing else.
+// unscoped token is every route the push token opens except the change API
+// and /mcp; a read or change token is the change API and /mcp (mcp.go) and
+// nothing else.
 func (t ClientToken) admits(reqPath string) bool {
 	switch t.Scope {
 	case "":
-		return !isChangePath(reqPath)
+		return !isChangePath(reqPath) && !isMCPPath(reqPath)
 	case tokenScopeBackup:
 		return isBackupPath(reqPath)
 	case tokenScopeRead, tokenScopeChange:
-		return isChangePath(reqPath)
+		return isChangePath(reqPath) || isMCPPath(reqPath)
 	}
 	return false
 }

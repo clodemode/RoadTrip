@@ -88,6 +88,18 @@ unscoped or backup token are refused (403). Bodies are JSON.
 | `GET /driver/change/v1/audit` | every plan and apply the caller may see, newest first (at most 200) |
 | `GET /driver/change/v1/audit/{id}` | one audit row, with its snapshot's before and after |
 
+## The MCP endpoint
+
+The change API as an MCP server, for Duet (see [MCP endpoint](OPERATIONS.md#mcp-endpoint)).
+A caller is a client token with scope `read` or `change`, calling from inside
+Anthropic's `160.79.104.0/21` (`Fly-Client-IP`); anything else is 403 before
+the body is read. No session, no push token.
+
+| route | what it is |
+|---|---|
+| `POST /mcp` | one JSON-RPC 2.0 message: `initialize`, `ping`, `tools/list`, `tools/call`; a notification (`notifications/initialized`) is 202 with no body; any other method is `-32601`. Tools: `roadtrip_<op>` for each change op (dots as underscores) and `roadtrip_change_audit`. A write tool without `confirm` plans; with `confirm=<plan_hash>` it applies |
+| `GET /mcp` | 405: no server-sent stream |
+
 ## Admins only
 
 | route | what it is |

@@ -231,6 +231,7 @@ func (a *App) routes() http.Handler {
 	// The change API (change_handlers.go): a client token with scope read or
 	// change, or a signed-in person. The routes check their own caller.
 	a.changeRoutes(mux)
+	a.mcpRoutes(mux)
 	mux.Handle("GET /driver/tokens", a.requireAdmin(a.tokensPage))
 	mux.Handle("POST /driver/tokens", a.requireAdmin(a.tokensRegister))
 	mux.Handle("POST /driver/tokens/{label}/revoke", a.requireAdmin(a.tokensRevoke))

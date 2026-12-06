@@ -224,7 +224,7 @@ re-read when it changes, never in the repo or the image).
    client's name: `a-z`, `0-9`, `.`, `_`, `-`), the hash (exactly 64
    lowercase hex characters), an optional trip, and days until it expires
    (default 30, at most 90), and its scope: none (every keeper route but
-   the change API), `backup` (see [Backup](#backup)), `read` or `change`
+   the change API and `/mcp`), `backup` (see [Backup](#backup)), `read` or `change`
    (see [Change API](#change-api)). A duplicate label or hash, an unknown
    trip, a backup token bound to a trip or any other bad field is a 400 and
    nothing is stored. The page lists each token by label with its trip,
@@ -297,6 +297,54 @@ trip works on that trip and is refused (403) on any other. A signed-in person
 is a caller like a token, on the trips they may ride (`mayRide`). The fixed
 push token and an unscoped or backup token are refused: the audit always names
 a client. Register Duet's token as label `duet`, scope `change`.
+
+## MCP endpoint
+
+`POST /mcp` (`mcp.go`) is the change API as an MCP server, so Duet reads and
+changes a trip from claude.ai. It speaks MCP over streamable HTTP, written by
+hand with no new module: one JSON-RPC 2.0 message per POST, answered as
+`application/json`, no session and no server-sent events (`GET /mcp` is 405).
+Methods: `initialize` (protocol `2025-06-18`, or `2025-03-26` when the client
+asks for it; server name `roadtrip`), `notifications/initialized` (202, no
+body), `ping`, `tools/list`, `tools/call`; anything else is `-32601`.
+
+**Tools.** Each change op is one tool, `roadtrip_` and its name with dots as
+underscores (`roadtrip_trip_read`, `roadtrip_trip_depart`,
+`roadtrip_stop_arrive`), its input schema read off the op's arguments, so a
+new op is a new tool with no change to `mcp.go`. `roadtrip_change_audit`
+lists the plans and applies the client may see (`trip` filters, `id` answers
+one row with its snapshot). A write tool called without `confirm` plans and
+changes nothing: it answers the summary, before and after, refusals and
+`plan_hash`, and its description tells the model to show the plan to the
+person and call again with `confirm=<plan_hash>` only when they agree. With
+`confirm` it applies. Both run the same `changeResolve`, `changePlan` and
+`changeApply` as the routes: one write path, the same 409 `stale: plan again`
+(a tool error), the same audit row naming the client. `trip.read` through MCP
+is the same read, so the private overlay is never in it. No tool deploys,
+restarts, scales, sets a secret or touches a certificate.
+
+**The gate**, the cloud Clode MCP's: a client token with scope `read` or
+`change` in `Authorization: Bearer`, **and** `Fly-Client-IP` inside
+`mcpAllowedCIDRs` (one constant in `mcp.go`: Anthropic's outbound range
+`160.79.104.0/21`). Anything else is 403 with `{"error": "forbidden"}`: no
+token, the fixed push token, an unscoped or backup token, a revoked or expired
+one, or a caller outside the range or with no `Fly-Client-IP`. The refusal is
+logged (`refused: POST /mcp, <why>`), never with the token. Fly's edge sets
+`Fly-Client-IP`, so on Fly a caller cannot choose it; off Fly the token is
+still required. While `SITE_VISIBILITY=private`, a call with no token is
+sent to the sign-in page by the site gate before it reaches this one. A `read` token calls `roadtrip_trip_read` and the audit; a
+write tool is a tool error for it. A token bound to a trip works on that trip
+only.
+
+**Adding the connector** (Kris, by hand):
+
+1. Forge Duet's secret and register its hash on `/driver/tokens` as label
+   `duet`, scope `change`, with an expiry (see [Client tokens](#client-tokens)).
+2. In claude.ai, add a custom connector: URL `https://roadtrip.opeongo.net/mcp`,
+   the secret sent as `Authorization: Bearer <secret>`.
+3. In a Duet channel, `roadtrip_trip_read` names the active trip, and a
+   `roadtrip_trip_depart` without `confirm` answers a plan and a hash and
+   changes nothing until the person confirms.
 
 ## Backup
 
