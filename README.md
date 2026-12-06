@@ -294,15 +294,9 @@ most people. The long version, with every edge, is in
   home start, a host's house) a signed-out visitor sees "Left" or
   "Arrived" and no clock time; the map data and the latest-point tile
   carry none either. Signed in, you see the times.
-- **The live position is live, unless you say otherwise.** By default a
-  visitor sees where the car is now: a song's point on `/tracks.json` and
-  the Ride page to about 100 m, and the driven line through the trail
-  points. Each ride can turn that down with
-  `POST /driver/ride/<slug>/visitor-position` (an admin or the push token):
-  `mode=coarse` shows a visitor two decimals (about 1 km), `mode=delay`
-  with `hours=1`..`72` shows a visitor only the points older than that,
-  and `mode=live` turns it back off. `GET /driver/rides.json` shows each
-  ride's setting. Signed in, you always see the live position.
+- **The live position is live.** A visitor sees where the car is now: a
+  song's point on `/tracks.json` and the Ride page to about 100 m, and the
+  driven line through the trail points.
 - **`SITE_VISIBILITY=private`** closes the whole site to anyone not signed
   in. **`PUBLIC_LISTEN=0`** stops visitors hearing the music.
 - **No sign-up.** Only an admin can create a user.

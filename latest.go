@@ -52,7 +52,7 @@ WHERE ride_slug = ? ORDER BY started_at DESC, id DESC LIMIT 1`, ride)
 // on the road. A hidden or unpinned post says nothing about where the car is.
 //
 // authed is false for a visitor, who is told no clock time at a fuzzed
-// checkpoint (visitor_position.go, hideClock): the tile names the place only.
+// checkpoint (visitor_clock.go, hideClock): the tile names the place only.
 func latestPoint(legs []Leg, posts []Post, authed bool) *latestTile {
 	var best *latestTile
 	var bestAt time.Time

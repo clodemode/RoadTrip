@@ -272,9 +272,6 @@ func (a *App) routes() http.Handler {
 	mux.Handle("POST /driver/ride/depart", a.requireRide(a.rideDepart))
 	mux.Handle("POST /driver/ride/{slug}/delete", a.requireKeeper(a.rideDelete))
 	mux.Handle("POST /driver/ride/{slug}/visibility", a.requireKeeper(a.rideVisibilitySet))
-	// What a visitor is told of the car's position: live (the default),
-	// coarse or delayed by N hours (visitor_position.go).
-	mux.Handle("POST /driver/ride/{slug}/visitor-position", a.requireKeeper(a.rideVisitorPositionSet))
 	mux.Handle("GET /driver/rides.json", a.requireKeeper(a.ridesJSON))
 	mux.Handle("POST /driver/plan", a.requireRide(a.planSave))
 	mux.Handle("POST /driver/routing", a.requireRide(a.routingAdd))
@@ -1300,12 +1297,9 @@ func (a *App) ridePage(w http.ResponseWriter, r *http.Request, ask *listenAsk) {
 		pageLeg, navLegID = dl.Slug, dl.ID
 	}
 	bars := a.hoursBars(rv.Ride.Slug, rv.Legs, allIndexes(len(rv.Legs)), len(rv.Legs) > 1)
-	// What this viewer may see of the car's trail and of clock times at a
-	// private place: everything when signed in, the ride's visitor setting
-	// otherwise (visitor_position.go).
+	// A visitor is told no clock time at a private place (visitor_clock.go).
 	authed := a.auth.IsAuthed(r)
-	vp := a.visitorPosFor(r, rv.Ride.Slug)
-	seen := a.visitorTrail(r, rv.Ride.Slug, posts)
+	seen := a.withTrail(rv.Ride.Slug, posts)
 	data := map[string]any{
 		"Title": "", "Ride": rv.Ride, "Legs": rv.Legs, "Posts": posts,
 		"Day": di, "PageLeg": pageLeg, "Multi": len(rv.Legs) > 1,
@@ -1325,7 +1319,7 @@ func (a *App) ridePage(w http.ResponseWriter, r *http.Request, ask *listenAsk) {
 	ways := rideWaypoints(rv.Legs, wayTrail, routingShown(rv.Legs, keeper), keeper)
 	data["WaysAfter"] = waypointsAfter(ways)
 	if m, ok := data["Map"].(mapJS); ok {
-		m.Pins = a.mapPins(rv.Ride.Slug, nil, vp)
+		m.Pins = a.mapPins(rv.Ride.Slug, nil)
 		m.Waypoints = ways
 		data["Map"] = m
 	}
@@ -1345,7 +1339,7 @@ func (a *App) ridePage(w http.ResponseWriter, r *http.Request, ask *listenAsk) {
 			data["DayEnd"] = de
 		}
 	}
-	np := a.nowPlayingFor(rv.Ride.Slug, time.Now(), vp) // nil: no plays, no card
+	np := a.nowPlayingFor(rv.Ride.Slug, time.Now()) // nil: no plays, no card
 	data["NowPlaying"] = np
 	data["Latest"] = a.latestFor(rv, posts, time.Now(), authed) // nil: nothing yet, no strip
 	data["ListenLine"] = a.listenLine(rv.Ride.Slug)
@@ -1397,8 +1391,7 @@ func (a *App) legPage(w http.ResponseWriter, r *http.Request) {
 	if dl := defaultLeg(rv.Legs, di); dl != nil {
 		navLegID = dl.ID
 	}
-	// The trail as this viewer may see it (visitor_position.go).
-	seen := a.visitorTrail(r, rv.Ride.Slug, posts)
+	seen := a.withTrail(rv.Ride.Slug, posts)
 	legDesc := "Day " + strconv.Itoa(legIndex(rv.Legs, leg)+1) + " of " + rv.Ride.Name + ": " + leg.Name
 	if leg.EstMiles > 0 {
 		legDesc += ", about " + thousands(int(math.Round(leg.EstMiles))) + " miles"
@@ -1418,7 +1411,7 @@ func (a *App) legPage(w http.ResponseWriter, r *http.Request) {
 		"PageLeg": leg.Slug}
 	a.lookingAt(r, data, viewed)
 	if m, ok := data["Map"].(mapJS); ok {
-		m.Pins = a.mapPins(rv.Ride.Slug, []Leg{*leg}, a.visitorPosFor(r, rv.Ride.Slug))
+		m.Pins = a.mapPins(rv.Ride.Slug, []Leg{*leg})
 		data["Map"] = m
 	}
 	a.render(w, r, "leg.html", data)
@@ -1441,7 +1434,7 @@ type stopRow struct {
 	Nav       bool
 	CheckIn   bool
 	// HideTime: a visitor at a fuzzed checkpoint is told Left or Arrived and
-	// no clock time (visitor_position.go, hideClock).
+	// no clock time (visitor_clock.go, hideClock).
 	HideTime bool
 	// Opened: the start row of a trip opened by a Start post that the car has
 	// not yet left. The row reads the open state, as the driver screen does.
