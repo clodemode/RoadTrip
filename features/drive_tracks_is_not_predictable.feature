@@ -30,8 +30,10 @@ Feature: Drive Tracks does not start with the same bands every time
     Given Drive Tracks picked album 42 "Abbey Road" by "The Beatles" 2 days ago on another trip
     And the model will search the library for "the beatles"
     And the model will then write "Nothing new."
+    And the model will then write "Still nothing new."
     When the driver taps Drive Tracks
     Then the search answer Chester got says "Every match is by an artist picked lately. Search a different artist."
+    And request 3 to the model was asked in words to search again for different artists, with the searches still open
     And the card is told to start no album
 
   Scenario: An artist beyond the newest twelve may come back, its album is still kept out of this trip
