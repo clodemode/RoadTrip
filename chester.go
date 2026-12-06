@@ -64,7 +64,7 @@ const (
 	// only ever compared when they were asked the same way.
 	// (chester-rt-3 was two wordings tried against the live API in one
 	// sitting and is not used again: rows carrying it are not all alike.)
-	chesterPromptVersion = "chester-rt-19"
+	chesterPromptVersion = "chester-rt-20"
 
 	maxChesterQuestion = 1000
 )
@@ -516,10 +516,18 @@ func (m chesterMode) roundCeilingUSD(served string) float64 {
 // price, and every search each round is allowed. The day's limit is checked
 // against it, so a question is refused while it could still overshoot.
 // What a question reads is not in it: that has no bound to state up front.
-func (m chesterMode) worstUSD() float64 {
+func (m chesterMode) worstUSD() float64 { return m.worstUSDIn(chesterRounds) }
+
+// worstDriveUSD is worstUSD for a Drive Tracks tap, which may take one more
+// request than any other question (chesterAgainRounds). The day's limit is
+// checked against this for a tap, so the extra request is inside the ceiling.
+func (m chesterMode) worstDriveUSD() float64 { return m.worstUSDIn(chesterRounds + chesterAgainRounds) }
+
+// worstUSDIn is the worst case of a question that may take this many requests.
+func (m chesterMode) worstUSDIn(rounds int) float64 {
 	// A round may be answered by the backup model, so each is priced at the
 	// dearer of the two.
-	return chesterRounds * (m.roundCeilingUSD(m.Backup) + float64(m.MaxUses)*chesterSearchUSD)
+	return float64(rounds) * (m.roundCeilingUSD(m.Backup) + float64(m.MaxUses)*chesterSearchUSD)
 }
 
 // --- places -----------------------------------------------------------------------------
@@ -1211,7 +1219,8 @@ const (
 
 // chesterRounds bounds how many requests one question may take: the first,
 // and a second or third when the API paused a long turn or the model showed
-// its places and has yet to write its answer.
+// its places and has yet to write its answer. A Drive Tracks question whose
+// searches offered no album may take one more (chesterAgainRounds).
 const chesterRounds = 3
 
 // chesterNoMoreSearches is what every search the round before the last is
@@ -1343,8 +1352,12 @@ func (c *Chester) ask(ctx context.Context, mode string, cx *chesterContext, ques
 	}
 
 	whole, backedUp, backupSaid := false, false, false
+	// limit is how many requests this question may take. It grows once, by
+	// chesterAgainRounds, for a Drive Tracks question whose searches have
+	// offered no album when the searching would otherwise end (again).
+	limit, again := chesterRounds, false
 rounds:
-	for round := 0; round < chesterRounds; round++ {
+	for round := 0; round < limit; round++ {
 		stream := c.client.Beta.Messages.NewStreaming(ctx, params)
 		msg := anthropic.BetaMessage{}
 		lastBlock := ""
@@ -1485,32 +1498,37 @@ rounds:
 
 		// Past here the turn is whole, so its tool calls can be believed.
 		var results []anthropic.BetaContentBlockParamUnion
-		// lastNext is true when the round this turn's tool results go to is
-		// the last one allowed: every search is told so.
-		lastNext := round+1 == chesterRounds-1
-		said := func(text string) string {
-			if lastNext {
-				return text + "\n" + chesterNoMoreSearches
-			}
-			return text
+		// found is each search answer of this turn and where it sits in
+		// results. Whether the next round is the last is known only once this
+		// turn's searches have run, so the words are added after them.
+		type searchAnswer struct {
+			at    int
+			id    string
+			text  string
+			isErr bool
+		}
+		var found []searchAnswer
+		searchSaid := func(id, text string, isErr bool) {
+			found = append(found, searchAnswer{len(results), id, text, isErr})
+			results = append(results, anthropic.NewBetaToolResultBlock(id, text, isErr))
 		}
 		// searched is true when this turn called search_music: its result is
 		// what the model is waiting for, so the next round is owed whether or
 		// not words came with it.
-		searched := false
+		searched, searchedMusic := false, false
 		for _, b := range msg.Content {
 			if b.Type != "tool_use" {
 				continue
 			}
 			if tunes != nil && b.Name == chesterSearchMusicTool {
 				text, isErr := tunes.search(ctx, string(b.Input))
-				results = append(results, anthropic.NewBetaToolResultBlock(b.ID, said(text), isErr))
-				searched = true
+				searchSaid(b.ID, text, isErr)
+				searched, searchedMusic = true, true
 			} else if tunes != nil && b.Name == chesterShowMusicTool {
 				results = append(results, anthropic.NewBetaToolResultBlock(b.ID, tunes.show(string(b.Input)), false))
 			} else if casts != nil && b.Name == chesterSearchPodcastsTool {
 				text, isErr := casts.search(ctx, string(b.Input))
-				results = append(results, anthropic.NewBetaToolResultBlock(b.ID, said(text), isErr))
+				searchSaid(b.ID, text, isErr)
 				searched = true
 			} else if casts != nil && b.Name == chesterShowPodcastTool {
 				results = append(results, anthropic.NewBetaToolResultBlock(b.ID, casts.show(string(b.Input)), false))
@@ -1537,6 +1555,25 @@ rounds:
 				results = append(results, anthropic.NewBetaToolResultBlock(b.ID, "There is no such tool.", true))
 			}
 		}
+		// lastNext is true when the round this turn's tool results go to is
+		// the last one allowed: every search is told so.
+		lastNext := round+1 == limit-1
+		// A Drive Tracks turn that searched, where no search of the question
+		// has offered an album, is not told the searching is over: it gets one
+		// more search round, once, and is asked for different artists
+		// (2026-12-06: two rounds of four searches offered nothing and the
+		// tap ended in words).
+		searchAgain := false
+		if lastNext && !again && searchedMusic && chesterOffersNone(drive, tunes) {
+			again, searchAgain, lastNext = true, true, false
+			limit += chesterAgainRounds
+			res.Notes = append(res.Notes, chesterAgainNote)
+		}
+		if lastNext {
+			for _, f := range found {
+				results[f.at] = anthropic.NewBetaToolResultBlock(f.id, f.text+"\n"+chesterNoMoreSearches, f.isErr)
+			}
+		}
 		switch msg.StopReason {
 		case anthropic.BetaStopReasonPauseTurn:
 			// The API paused a long turn. Sending its own words back, with
@@ -1549,11 +1586,14 @@ rounds:
 			// and one more round lets it be written. Words that did arrive
 			// ahead of the cards are an answer already: done, and the second
 			// request is not spent.
-			if (!wrote() || searched) && len(results) > 0 && round < chesterRounds-1 {
+			if (!wrote() || searched) && len(results) > 0 && round < limit-1 {
 				// The last round of a Drive Tracks turn that has searched and
 				// shown nothing is asked for the card beside the results.
-				if round+1 == chesterRounds-1 && chesterOwesCard(drive, tunes) {
+				if lastNext && chesterOwesCard(drive, tunes) {
 					results = append(results, anthropic.NewBetaTextBlock(chesterShowNow))
+				}
+				if searchAgain {
+					results = append(results, anthropic.NewBetaTextBlock(chesterSearchAgain))
 				}
 				params.Messages = append(params.Messages, msg.ToParam(), anthropic.NewBetaUserMessage(results...))
 				if lastNext {
@@ -1570,7 +1610,7 @@ rounds:
 		if ask == chesterSearchNow && round > 0 {
 			ask = ""
 		}
-		if round < chesterRounds-1 && ask != "" {
+		if round < limit-1 && ask != "" {
 			params.Messages = append(params.Messages, msg.ToParam())
 			next := anthropic.NewBetaTextBlock(ask)
 			if len(results) > 0 {
@@ -1677,6 +1717,29 @@ const chesterShowNow = "No album is on the page yet. Call show_music now with ex
 // the library is told: the API takes no forced tool on the Chester models
 // (2026-11-18), so the push to search is in words.
 const chesterSearchNow = "No album is on the page yet. Call search_music now to search the library, then show exactly one album with show_music."
+
+// chesterSearchAgain is what a Drive Tracks turn is told, beside its search
+// results, when every search of the question so far offered no album: the
+// names are not in the library, or their artists were picked lately. The
+// library has a name search and no browse, so the only way on is other names.
+// It is said once per question, with one more search round (chesterAgainRounds).
+const chesterSearchAgain = "None of those searches offered an album: the names are not in the library, or their artists were picked lately. " +
+	"Call search_music again now, several times in this one turn, each for a different well-known artist you have not tried yet and that is not in the list to steer away from. " +
+	"Then show exactly one album with show_music."
+
+// chesterAgainRounds is how many requests a Drive Tracks question may take
+// beyond chesterRounds: one, granted once, when its searches offered nothing.
+// The day's limit prices a Drive Tracks tap with it (worstDriveUSD).
+const chesterAgainRounds = 1
+
+// chesterAgainNote is the row's note when that round was granted.
+const chesterAgainNote = "the music searches offered no album, so the model was given one more search round"
+
+// chesterOffersNone is true when a Drive Tracks question has searched a
+// library that is up and no search has offered an album yet.
+func chesterOffersNone(drive bool, tunes *chesterMusicRun) bool {
+	return drive && tunes != nil && tunes.searches > 0 && !tunes.down && len(tunes.refs) == 0 && len(tunes.cards) == 0
+}
 
 // chesterOwesCard is true when a Drive Tracks question has searched the library
 // and has no album card yet, and the library is up and a search found an album

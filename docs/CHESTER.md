@@ -50,17 +50,18 @@ that fails leaves one sentence on the page and stays in the box.
 from the log, and the question is refused when that spending plus the most the
 question could cost is above `CHESTER_DAILY_USD`. Checked only against what is
 already spent, one long question could take the day well past the limit. The
-most a question could cost is every request it may take (three) writing its
-mode's `max_tokens` at the model's output price, plus every web search each
-request is allowed:
+most a question could cost is every request it may take (three, or four for a
+Drive Tracks tap) writing its mode's `max_tokens` at the model's output price,
+plus every web search each request is allowed:
 
 | Mode | Worst case | At the default model ($20 per million output tokens) |
 |---|---|---|
 | quick | 3 × (8,000 tokens + 2 searches) | $0.54 |
 | plan | 3 × (32,000 tokens + 5 searches) | $2.07 |
+| quick, a Drive Tracks tap | 4 × (8,000 tokens + 2 searches) | $0.72 |
 
 So with the default limit of $5 a plan question is asked until $2.93 is
-spent, and a quick one until $4.46. The refusal says what is left today, what
+spent, a quick one until $4.46, and a Drive Tracks tap until $4.28. The refusal says what is left today, what
 the question could cost, and whether a quick one still fits; it lifts at
 midnight where the ride is. A question the driver cancels is charged only what
 the API had reported by then, and nothing when it had reported nothing; the
@@ -68,6 +69,22 @@ row's note says so. What a question reads is not in the worst case, because noth
 bounds it in advance, and a typical question costs a small part of these
 figures. A limit below a mode's worst case refuses every question in that
 mode, and boot logs a warning saying so.
+
+**Rounds, and Drive Tracks.** A question takes at most three requests. Every
+search made in the second is answered with its results and the words that
+there are no more searches, and the search tools are withdrawn from the third,
+which is for picking and writing. A Drive Tracks tap (one tap on the driver
+screen that asks for one album from the music library) is the one exception.
+The library has a name search and no browse, so when the tap's searches have
+offered no album by then (the names are not in the library, or every match is
+by an artist picked lately), the searching does not end there: once per tap,
+Chester is asked to search again for different well-known artists, and the tap
+may take a fourth request. After that the last-round rule applies as before,
+and a tap that still found nothing ends in one plain sentence from the site,
+never an error. The row's note says when the extra round was given. A typed
+question never gets it, and neither does a tap whose searches offered any
+album or met a library that is down. The limit above prices a tap at four
+requests, so the extra one is always inside the ceiling.
 
 **What a question costs** is worked out from the API's own usage for every
 request the question took, at list prices, plus web searches at $10 per 1,000.

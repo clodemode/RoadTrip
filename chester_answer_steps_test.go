@@ -95,7 +95,8 @@ func initChesterAnswerScenarios(t *testing.T, sc *godog.ScenarioContext) {
 	})
 	sc.Step(`^RoadTracks is on for Chester$`, func() error { w.on = true; return nil })
 	sc.Step(`^the model searches the library for "([^"]*)" in every round it is given$`, func(q string) error {
-		for range chesterRounds {
+		// A Drive Tracks tap whose searches offer nothing is given one more round.
+		for range chesterRounds + chesterAgainRounds {
 			w.search(q)
 		}
 		return nil
@@ -225,8 +226,8 @@ func (w *answerWorld) toolResultsOf(n int) string {
 
 func (w *answerWorld) toldNoMore() error {
 	reqs := w.stub.requests()
-	if len(reqs) != chesterRounds {
-		return fmt.Errorf("the model was asked %d time(s), want %d", len(reqs), chesterRounds)
+	if len(reqs) < chesterRounds || len(reqs) > chesterRounds+chesterAgainRounds {
+		return fmt.Errorf("the model was asked %d time(s), want %d to %d", len(reqs), chesterRounds, chesterRounds+chesterAgainRounds)
 	}
 	last := w.toolResultsOf(len(reqs) - 1)
 	if !strings.Contains(last, "No more searches") {

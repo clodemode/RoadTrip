@@ -82,14 +82,14 @@ const (
 // chesterSaidOverLimit is the refusal when a question could take the day's
 // spending past the limit. It names what is left, what this question could
 // cost, and whether the cheaper mode would still fit.
-func chesterSaidOverLimit(cfg *chesterConfig, mode string, spent float64) string {
+func chesterSaidOverLimit(cfg *chesterConfig, mode string, spent, worst float64) string {
 	left := cfg.DailyUSD - spent
 	if left <= 0 {
 		return fmt.Sprintf("Chester has reached today's limit: %s of %s spent. It starts again at midnight where you are.",
 			usd2(spent), usd2(cfg.DailyUSD))
 	}
 	said := fmt.Sprintf("Chester has %s left of today's limit of %s, and a %s question can cost up to %s, so it was not asked.",
-		usd2(left), usd2(cfg.DailyUSD), mode, usd2(cfg.mode(mode).worstUSD()))
+		usd2(left), usd2(cfg.DailyUSD), mode, usd2(worst))
 	if quick := cfg.Quick.worstUSD(); mode == chesterPlan && !chesterOverLimit(spent, quick, cfg.DailyUSD) {
 		said += fmt.Sprintf(" A quick question, at up to %s, still fits.", usd2(quick))
 	}
@@ -329,10 +329,14 @@ func (a *App) chesterAsk(w http.ResponseWriter, r *http.Request) {
 	// The limit is checked against the most this question could cost, not
 	// against nothing: checked only at zero, one long question could take
 	// the day well past it.
-	if worst := m.worstUSD(); chesterOverLimit(spent, worst, cfg.DailyUSD) {
+	worst := m.worstUSD()
+	if drive {
+		worst = m.worstDriveUSD() // a tap may take one more request
+	}
+	if chesterOverLimit(spent, worst, cfg.DailyUSD) {
 		log.Printf("chester: refused, a %s question could pass the day's limit (%s of %s spent, up to %s more)",
 			mode, usd2(spent), usd2(cfg.DailyUSD), usd2(worst))
-		refuse(http.StatusTooManyRequests, chesterSaidOverLimit(cfg, mode, spent))
+		refuse(http.StatusTooManyRequests, chesterSaidOverLimit(cfg, mode, spent, worst))
 		return
 	}
 	cx, err := a.chesterContextFor(mine, now, lat, lng)
