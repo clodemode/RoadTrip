@@ -88,7 +88,7 @@ func TestFeatures(t *testing.T) {
 				initMilesLeftScenarios(sc)
 				initLegCaveatScenarios(t, sc)
 				initRecordedScenarios(t, sc)
-				initVisitorPositionScenarios(t, sc)
+				initVisitorClockScenarios(t, sc)
 				initTravellerScreenScenarios(t, sc)
 			}()
 		},

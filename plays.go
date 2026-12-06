@@ -140,15 +140,12 @@ func tracksDocOf(plays []Play, now time.Time) *tracksDoc {
 }
 
 // nowPlayingFor is the document for a ride, or nil when it has no plays (the
-// page then shows no chip and no Listen Inn). vp is the viewer's visitor
-// position setting: a play keeps its music and time, and its point is shown,
-// coarsened or held back as the ride says (visitor_position.go).
-func (a *App) nowPlayingFor(ride string, now time.Time, vp visitorPos) *tracksDoc {
+// page then shows no chip and no Listen Inn).
+func (a *App) nowPlayingFor(ride string, now time.Time) *tracksDoc {
 	plays, err := a.store.Plays(ride, tracksListCap)
 	if err != nil || len(plays) == 0 {
 		return nil
 	}
-	plays = vp.plays(plays, now)
 	doc := tracksDocOf(plays, now)
 	doc.Listen = a.listenOn()
 	if a.slugFinished(ride) {
@@ -161,7 +158,7 @@ func (a *App) nowPlayingFor(ride string, now time.Time, vp visitorPos) *tracksDo
 func (a *App) tracksJSON(w http.ResponseWriter, r *http.Request) {
 	var doc *tracksDoc
 	if home := a.homeSlug(r); a.mayView(r, home) {
-		doc = a.nowPlayingFor(home, time.Now(), a.visitorPosFor(r, home))
+		doc = a.nowPlayingFor(home, time.Now())
 	}
 	if doc == nil {
 		doc = &tracksDoc{Tracks: []playView{}, Listen: a.listenOn()}

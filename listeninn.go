@@ -21,7 +21,6 @@ package main
 import (
 	"fmt"
 	"net/http"
-	"time"
 )
 
 // listenAsk is what a Listen Inn address asks of the Ride page.
@@ -74,7 +73,7 @@ func (a *App) listenCard(w http.ResponseWriter, r *http.Request, data map[string
 	// still plays it. Row: todo-roadtrip-a-listen-inn-song-link-older-than-
 	// the-newest-200-plays-answers-404-because-the-card-list-is-capped-at-200.
 	if p, ok := a.store.PlayByPub(rideSlug, ask.song); ok {
-		listenSong(data, a.visitorPosFor(r, rideSlug).play(p, time.Now()).view(), rideName)
+		listenSong(data, p.view(), rideName)
 		return true
 	}
 	data["ListenMissing"] = true

@@ -730,9 +730,6 @@ func (a *App) ridesJSON(w http.ResponseWriter, r *http.Request) {
 		Active     bool   `json:"active"`
 		TripFile   bool   `json:"trip_file"`
 		Visibility string `json:"visibility"`
-		// VisitorPosition is what a visitor is told of the car's position:
-		// live, coarse or delay:<hours> (visitor_position.go).
-		VisitorPosition string `json:"visitor_position"`
 	}
 	active := a.activeSlug()
 	out := []row{}
@@ -742,8 +739,7 @@ func (a *App) ridesJSON(w http.ResponseWriter, r *http.Request) {
 			_, err := os.Stat(tripPath(a.dataDir, c.Slug))
 			hasFile = err == nil
 		}
-		out = append(out, row{RideCensus: c, Active: c.Slug == active, TripFile: hasFile, Visibility: a.rideVisibility(c.Slug),
-			VisitorPosition: a.visitorPosition(c.Slug).String()})
+		out = append(out, row{RideCensus: c, Active: c.Slug == active, TripFile: hasFile, Visibility: a.rideVisibility(c.Slug)})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"active": active, "fallback": a.rideSlug, "rides": out})
 }

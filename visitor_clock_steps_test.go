@@ -15,7 +15,7 @@ import (
 	"github.com/cucumber/godog"
 )
 
-// Steps for features/visitor_sees_no_home_time_and_a_position_the_ride_allows.feature.
+// Steps for features/visitor_sees_no_clock_time_at_a_private_place_and_the_live_position.feature.
 // The trip is testdata/trip-fixture.geojson: invented places, a fuzzed start
 // (ord 1) and a public waypoint (ord 2). A visitor sends no cookie and no
 // token; the trip-keeper is the admin "kris" with a session cookie.
@@ -52,7 +52,7 @@ type vpMap struct {
 
 var vpRideJSON = regexp.MustCompile(`window\.RIDE = (.*?);</script>`)
 
-func initVisitorPositionScenarios(t *testing.T, sc *godog.ScenarioContext) {
+func initVisitorClockScenarios(t *testing.T, sc *godog.ScenarioContext) {
 	w := &vpWorld{t: t}
 	sc.Before(func(ctx context.Context, _ *godog.Scenario) (context.Context, error) {
 		*w = vpWorld{t: t, key: 1770000000000}
@@ -144,14 +144,9 @@ func initVisitorPositionScenarios(t *testing.T, sc *godog.ScenarioContext) {
 		return nil
 	})
 
-	sc.Step(`^a play (\d+) (minutes|hours) ago and a trail point \d+ (?:minutes|hours) ago (?:on the road|further back)$`, func(n int, unit string) error {
-		age := time.Duration(n) * time.Minute
+	sc.Step(`^a play (\d+) minutes ago and a trail point \d+ minutes ago on the road$`, func(n int) error {
 		la, ln, title := 41.346, -101.346, "Recent Song"
-		if unit == "hours" {
-			age = time.Duration(n) * time.Hour
-			la, ln, title = 41.123, -101.123, "Older Song"
-		}
-		at := utcString(time.Now().Add(-age))
+		at := utcString(time.Now().Add(-time.Duration(n) * time.Minute))
 		w.key++
 		if err := w.app.store.AddPlay(Play{Ride: fixtureSlug, User: "kris", AlbumID: 7, Album: "Invented Album", Artist: "Invented Band",
 			TrackIdx: 0, Title: title, StartedAt: at, TZ: "America/Chicago", Lat: &la, Lng: &ln, StartKey: w.key}); err != nil {
@@ -161,75 +156,42 @@ func initVisitorPositionScenarios(t *testing.T, sc *godog.ScenarioContext) {
 		return w.app.store.AddTrailPoint(TrailPoint{RideSlug: fixtureSlug, LegID: legs[0].ID, OccurredAt: at, TZ: "America/Chicago",
 			Lat: la, Lng: ln, Source: trailSourcePlay})
 	})
-	sc.Step(`^the trip-keeper sets the ride's visitor position to coarse$`, func() error {
-		return w.set(w.kris, url.Values{"mode": {"coarse"}}, true)
+	sc.Step(`^the trip-keeper asks for a visitor position delay of (\d+) hours$`, func(h string) error {
+		rec := doAs(t, w.app, w.kris, "POST", "/driver/ride/"+fixtureSlug+"/visitor-position", url.Values{"mode": {"delay"}, "hours": {h}})
+		w.code = rec.Code
+		return nil
 	})
-	sc.Step(`^the trip-keeper sets the ride's visitor position to a delay of (\d+) hours$`, func(h string) error {
-		return w.set(w.kris, url.Values{"mode": {"delay"}, "hours": {h}}, h != "0")
-	})
-	sc.Step(`^the trip-keeper sets the ride's visitor position to "([^"]*)"$`, func(m string) error {
-		return w.set(w.kris, url.Values{"mode": {m}}, false)
-	})
-	sc.Step(`^a visitor tries to set the ride's visitor position to live$`, func() error {
-		return w.set(nil, url.Values{"mode": {"live"}}, false)
-	})
-	sc.Step(`^the setting is refused$`, func() error {
-		if w.code == http.StatusOK {
-			return fmt.Errorf("the setting was taken")
+	sc.Step(`^there is no visitor position route$`, func() error {
+		if w.code != http.StatusNotFound && w.code != http.StatusMethodNotAllowed {
+			return fmt.Errorf("POST /driver/ride/%s/visitor-position answered %d; the setting is removed and should answer 404 or 405", fixtureSlug, w.code)
 		}
 		return nil
 	})
-	sc.Step(`^the ride's visitor position is "([^"]*)"$`, func(want string) error {
+	sc.Step(`^the rides list carries no visitor position$`, func() error {
 		rec := doAs(t, w.app, w.kris, "GET", "/driver/rides.json", nil)
 		var doc struct {
-			Rides []struct {
-				Slug            string `json:"slug"`
-				VisitorPosition string `json:"visitor_position"`
-			} `json:"rides"`
+			Rides []map[string]any `json:"rides"`
 		}
 		if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
 			return fmt.Errorf("rides.json: %v: %s", err, rec.Body.String())
 		}
+		if len(doc.Rides) == 0 {
+			return fmt.Errorf("rides.json lists no ride; the check would pass on nothing")
+		}
 		for _, r := range doc.Rides {
-			if r.Slug == fixtureSlug {
-				if r.VisitorPosition != want {
-					return fmt.Errorf("visitor_position %q, want %q", r.VisitorPosition, want)
-				}
-				return nil
+			if v, ok := r["visitor_position"]; ok {
+				return fmt.Errorf("rides.json still carries visitor_position %v for %v", v, r["slug"])
 			}
 		}
-		return fmt.Errorf("rides.json does not list %s", fixtureSlug)
+		return nil
 	})
 	sc.Step(`^a visitor reads the play's point at ([-0-9.]+), ([-0-9.]+)$`, func(la, ln string) error {
 		return w.playAt(nil, "Recent Song", la, ln)
-	})
-	sc.Step(`^the trip-keeper reads the play's point at ([-0-9.]+), ([-0-9.]+)$`, func(la, ln string) error {
-		return w.playAt(w.kris, "Recent Song", la, ln)
-	})
-	sc.Step(`^a visitor reads the play from 5 hours ago at ([-0-9.]+), ([-0-9.]+)$`, func(la, ln string) error {
-		return w.playAt(nil, "Older Song", la, ln)
-	})
-	sc.Step(`^a visitor reads no point on the play from 30 minutes ago$`, func() error {
-		p, err := w.play(nil, "Recent Song")
-		if err != nil {
-			return err
-		}
-		if p.Lat != nil || p.Lng != nil {
-			return fmt.Errorf("a delayed play tells a visitor %v, %v", *p.Lat, *p.Lng)
-		}
-		return nil
 	})
 	sc.Step(`^a visitor's driven line passes ([-0-9.]+), ([-0-9.]+)$`, func(la, ln string) error {
 		ok, err := w.linePasses(la, ln)
 		if err == nil && !ok {
 			err = fmt.Errorf("the visitor's driven line does not pass %s, %s", la, ln)
-		}
-		return err
-	})
-	sc.Step(`^a visitor's driven line does not pass ([-0-9.]+), ([-0-9.]+)$`, func(la, ln string) error {
-		ok, err := w.linePasses(la, ln)
-		if err == nil && ok {
-			err = fmt.Errorf("the visitor's driven line passes %s, %s, which the delay should hold back", la, ln)
 		}
 		return err
 	})
@@ -265,15 +227,6 @@ func (w *vpWorld) mapOf() (vpMap, error) {
 		return m, fmt.Errorf("map payload: %v", err)
 	}
 	return m, nil
-}
-
-func (w *vpWorld) set(c *http.Cookie, form url.Values, mustTake bool) error {
-	rec := doAs(w.t, w.app, c, "POST", "/driver/ride/"+fixtureSlug+"/visitor-position", form)
-	w.code = rec.Code
-	if mustTake && rec.Code != http.StatusOK {
-		return fmt.Errorf("the setting answered %d: %s", rec.Code, rec.Body.String())
-	}
-	return nil
 }
 
 func (w *vpWorld) play(c *http.Cookie, title string) (npTrack, error) {
