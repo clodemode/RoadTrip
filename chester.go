@@ -64,7 +64,7 @@ const (
 	// only ever compared when they were asked the same way.
 	// (chester-rt-3 was two wordings tried against the live API in one
 	// sitting and is not used again: rows carrying it are not all alike.)
-	chesterPromptVersion = "chester-rt-20"
+	chesterPromptVersion = "chester-rt-21"
 
 	maxChesterQuestion = 1000
 )
@@ -522,6 +522,25 @@ func (m chesterMode) worstUSD() float64 { return m.worstUSDIn(chesterRounds) }
 // request than any other question (chesterAgainRounds). The day's limit is
 // checked against this for a tap, so the extra request is inside the ceiling.
 func (m chesterMode) worstDriveUSD() float64 { return m.worstUSDIn(chesterRounds + chesterAgainRounds) }
+
+// chesterBootWarnings is what boot logs about a day's limit that refuses
+// every question of a kind: one line per mode whose worst case is above it.
+func chesterBootWarnings(cfg *chesterConfig) []string {
+	var warns []string
+	for _, mode := range []string{chesterQuick, chesterPlan} {
+		if worst := cfg.mode(mode).worstUSD(); chesterOverLimit(0, worst, cfg.DailyUSD) {
+			warns = append(warns, fmt.Sprintf("WARN chester: a %s question can cost up to $%.2f, above the day's limit, so every %s question will be refused",
+				mode, worst, mode))
+		}
+	}
+	// A Drive Tracks tap is a quick question that may take one more request:
+	// a limit between the two refuses every tap and no typed question.
+	if worst := cfg.Quick.worstDriveUSD(); chesterOverLimit(0, worst, cfg.DailyUSD) {
+		warns = append(warns, fmt.Sprintf("WARN chester: a Drive Tracks tap can cost up to $%.2f, above the day's limit, so every Drive Tracks tap will be refused",
+			worst))
+	}
+	return warns
+}
 
 // worstUSDIn is the worst case of a question that may take this many requests.
 func (m chesterMode) worstUSDIn(rounds int) float64 {
@@ -1609,6 +1628,14 @@ rounds:
 		ask := chesterOwedWords(drive, tunes)
 		if ask == chesterSearchNow && round > 0 {
 			ask = ""
+		}
+		// A Drive Tracks turn that gives up in words after searches that
+		// offered no album is asked once to search again, with the same one
+		// extra request (Kris, 2026-12-06): never a second one.
+		if ask == "" && !again && round < limit-1 && chesterOffersNone(drive, tunes) {
+			again, ask = true, chesterSearchAgain
+			limit += chesterAgainRounds
+			res.Notes = append(res.Notes, chesterAgainNote)
 		}
 		if round < limit-1 && ask != "" {
 			params.Messages = append(params.Messages, msg.ToParam())

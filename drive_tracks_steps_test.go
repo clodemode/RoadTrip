@@ -34,23 +34,24 @@ type dtAlbum struct {
 }
 
 type dtWorld struct {
-	t        *testing.T
-	albums   []dtAlbum
-	script   []http.HandlerFunc
-	tracksOn bool
-	moDown   bool
-	none     []string // searches holding one of these match no album
-	spent    bool
-	draws    []uint64
-	seed     []func()
-	mo       *moStub
-	stub     *apiStub
-	app      *App
-	kris     *http.Cookie
-	page     string
-	code     int
-	raw      string
-	out      struct {
+	t         *testing.T
+	albums    []dtAlbum
+	script    []http.HandlerFunc
+	tracksOn  bool
+	moDown    bool
+	bootWarns []string // what chesterBootWarnings said for the scenario's limit
+	none      []string // searches holding one of these match no album
+	spent     bool
+	draws     []uint64
+	seed      []func()
+	mo        *moStub
+	stub      *apiStub
+	app       *App
+	kris      *http.Cookie
+	page      string
+	code      int
+	raw       string
+	out       struct {
 		Asked   []string            `json:"asked"`
 		Said    []string            `json:"said"`
 		Started []map[string]any    `json:"started"`

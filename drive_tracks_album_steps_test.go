@@ -71,6 +71,43 @@ func registerDriveAlbumSteps(sc interface{ Step(expr, stepFunc any) }, w *dtWorl
 		}
 		return nil
 	})
+	sc.Step(`^only one request to the model asked for another search round$`, func() error {
+		n := 0
+		for _, r := range w.stub.requests() {
+			if lastWords(r.Body) == chesterSearchAgain {
+				n++
+			}
+		}
+		if n != 1 {
+			return fmt.Errorf("%d request(s) ended asking for another search round, want exactly one", n)
+		}
+		return nil
+	})
+	sc.Step(`^Chester boots with a day's limit of \$([0-9.]+)$`, func(limit string) error {
+		env := map[string]string{"ANTHROPIC_API_KEY": "test-not-a-key", "CHESTER_DAILY_USD": limit}
+		cfg, why := chesterConfigFrom(func(k string) string { return env[k] })
+		if cfg == nil {
+			return fmt.Errorf("chester did not start: %s", why)
+		}
+		w.bootWarns = chesterBootWarnings(cfg)
+		return nil
+	})
+	sc.Step(`^boot warns that every Drive Tracks tap will be refused, naming \$([0-9.]+)$`, func(worst string) error {
+		for _, l := range w.bootWarns {
+			if strings.Contains(l, "Drive Tracks tap") && strings.Contains(l, "$"+worst) && strings.Contains(l, "will be refused") {
+				return nil
+			}
+		}
+		return fmt.Errorf("boot did not warn that every Drive Tracks tap ($%s) will be refused: %q", worst, w.bootWarns)
+	})
+	sc.Step(`^boot does not warn that every (Drive Tracks tap|quick question) will be refused$`, func(kind string) error {
+		for _, l := range w.bootWarns {
+			if strings.Contains(l, kind) {
+				return fmt.Errorf("boot warned about every %s: %q", kind, l)
+			}
+		}
+		return nil
+	})
 	sc.Step(`^the page got the site's sentence that (\d+) searches found no album, and no error$`, func(n int) error {
 		if strings.Contains(w.raw, `"t":"error"`) || w.code != http.StatusOK {
 			return fmt.Errorf("the tap ended in an error: %d %s", w.code, w.raw)
