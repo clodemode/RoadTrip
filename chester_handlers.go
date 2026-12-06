@@ -507,7 +507,7 @@ var chesterRefusals = map[string]string{
 var chesterNotices = map[string]string{chOKSaved: "Verdict saved."}
 
 const chesterPricesNote = "Dollars are worked out from each response's own token counts at list prices, " +
-	"plus web searches at $10 per 1,000. Each row keeps those counts as the API sent them (usage_json in log.json), " +
+	"plus web searches at $10 per 1,000. Each row of the log export keeps those counts as the API sent them, " +
 	"and its tokens and dollars are worked out from them. A model the price table does not know is priced as the dearest one. " +
 	"A question that was cut off before the API said what it used is charged the most it could have written, " +
 	"and its cost is marked as an estimate."
