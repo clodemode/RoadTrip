@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/cucumber/godog"
 )
@@ -23,6 +24,16 @@ type dropPinWorld struct {
 	page   string
 	last   *httptest.ResponseRecorder
 	before int // posts on the ride before the pin
+	pinID  int64
+}
+
+// lastPin is a ride's newest dropped pin, an error when it has none.
+func (w *dropPinWorld) lastPin(slug string) (*TrailPoint, error) {
+	tp, err := w.p.sim.app.store.LastTrailPoint(slug, trailSourcePin)
+	if err == nil && tp == nil {
+		err = fmt.Errorf("ride %s has no dropped pin", slug)
+	}
+	return tp, err
 }
 
 var dropPinBtnRe = regexp.MustCompile(`id="drop-pin"`)
@@ -200,6 +211,66 @@ func initDropPinScenarios(sc *godog.ScenarioContext, p *postWorld) {
 			return fmt.Errorf("a pin made a post: %d post(s) before, %d after", w.before, n)
 		}
 		return nil
+	})
+	sc.Step(`^the driver screen lists the pin with a delete control$`, func() error {
+		tp, err := w.lastPin(p.sim.app.activeSlug())
+		if err != nil {
+			return err
+		}
+		want := fmt.Sprintf(`action="/driver/pin/%d/delete"`, tp.ID)
+		if !strings.Contains(w.page, want) {
+			return fmt.Errorf("the driver screen carries no delete control for pin %d (%s)", tp.ID, want)
+		}
+		return nil
+	})
+	sc.Step(`^a pin was dropped on another trip$`, func() error {
+		if err := p.sim.app.store.AddTrailPoint(TrailPoint{RideSlug: "another-trip", LegID: 0, OccurredAt: utcString(time.Now()),
+			TZ: "UTC", Lat: 1.5, Lng: 2.5, Source: trailSourcePin}); err != nil {
+			return err
+		}
+		tp, err := w.lastPin("another-trip")
+		w.pinID = tp.ID
+		return err
+	})
+	sc.Step(`^(kris|a visitor) deletes that pin$`, func(who string) error {
+		if w.pinID == 0 {
+			tp, err := w.lastPin(p.sim.app.activeSlug())
+			if err != nil {
+				return err
+			}
+			w.pinID = tp.ID
+		}
+		var c *http.Cookie
+		if who == "kris" {
+			c = p.sim.cookies["kris"]
+		}
+		w.last = doAs(w.p.t, w.p.sim.app, c, "POST", fmt.Sprintf("/driver/pin/%d/delete", w.pinID), url.Values{})
+		return nil
+	})
+	sc.Step(`^the pin is deleted$`, func() error {
+		if w.last.Code != http.StatusSeeOther {
+			return fmt.Errorf("the delete answered %d %s", w.last.Code, w.last.Body.String())
+		}
+		if tp, err := p.sim.app.store.LastTrailPoint(p.sim.app.activeSlug(), trailSourcePin); err != nil || tp != nil {
+			return fmt.Errorf("the pin is still stored (%v, %v)", tp, err)
+		}
+		return nil
+	})
+	sc.Step(`^the delete answers not found$`, func() error {
+		if w.last.Code != http.StatusNotFound {
+			return fmt.Errorf("the delete answered %d, want 404", w.last.Code)
+		}
+		return nil
+	})
+	sc.Step(`^the delete is refused$`, func() error {
+		if w.last.Code < 400 {
+			return fmt.Errorf("a visitor's delete answered %d", w.last.Code)
+		}
+		return nil
+	})
+	sc.Step(`^that pin is still stored$`, func() error {
+		_, err := w.lastPin("another-trip")
+		return err
 	})
 	sc.Step(`^the Ride map carries one pin$`, func() error { return w.mapPins(1) })
 	sc.Step(`^the Ride map carries no pin$`, func() error { return w.mapPins(0) })

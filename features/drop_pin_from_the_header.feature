@@ -47,3 +47,26 @@ Feature: One Drop Pin button in the header drops a dot on the map
     When a visitor drops a pin with the phone at D
     Then the pin is refused
     And the Ride map carries no pin
+
+  Scenario: A pin dropped by mistake is deleted from the driver screen
+    A pin dropped by mistake, or by a client token aimed at the wrong trip,
+    used to stay until the database was opened by hand
+    (todo-roadtrip-a-dropped-pin-trail-point-has-no-delete-route).
+    When kris drops a pin with the phone at D
+    And kris opens the page "/driver"
+    Then the driver screen lists the pin with a delete control
+    When kris deletes that pin
+    Then the pin is deleted
+    And the Ride map carries no pin
+
+  Scenario: A pin on another trip cannot be deleted, and says only "not found"
+    Given a pin was dropped on another trip
+    When kris deletes that pin
+    Then the delete answers not found
+    And that pin is still stored
+
+  Scenario: A visitor cannot delete a pin
+    When kris drops a pin with the phone at D
+    And a visitor deletes that pin
+    Then the delete is refused
+    And the Ride map carries one pin
