@@ -181,6 +181,18 @@ func initTravellerScreenScenarios(t *testing.T, sc *godog.ScenarioContext) {
 		}
 		return nil
 	})
+	sc.Step(`^the screen carries no miles-ahead line$`, func() error {
+		if strings.Contains(w.page, `id="hud-nextmi"`) {
+			return fmt.Errorf("the Traveller screen still carries the miles-ahead line")
+		}
+		return nil
+	})
+	sc.Step(`^the screen carries the miles-ahead line$`, func() error {
+		if !strings.Contains(w.page, `id="hud-nextmi"`) {
+			return fmt.Errorf("the road trip's driver screen lost the miles-ahead line")
+		}
+		return nil
+	})
 	sc.Step(`^the music card is titled "([^"]*)"$`, func(want string) error {
 		m := trCardRe.FindStringSubmatch(w.page)
 		if m == nil {

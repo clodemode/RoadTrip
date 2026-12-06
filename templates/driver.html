@@ -117,7 +117,7 @@
     <p class="hud-next" id="hud-next">{{if .H.Opened}}{{.H.Depart.Packing}}{{else if not .H.DriveStarted}}Start &middot; {{.H.StartName}}{{else if .H.Stay}}{{.H.TonightName}}{{else if .H.HasNext}}{{.H.NextName}}{{else}}No stop ahead{{end}}</p>
     {{if and .Driver .H.Opened}}<form method="post" action="/driver/ride/depart"><button class="btn btn-primary btn-lg start-drive" id="hud-depart">{{.H.Depart.Now}}</button></form>
     {{else if and .Driver (not .H.DriveStarted)}}<a class="btn btn-primary btn-lg start-drive" href="/driver/post">Start the drive</a>{{end}}
-    <p class="hud-dist"{{if or (not .H.DriveStarted) .H.Stay}} hidden{{end}}><b id="hud-nextmi">{{.H.NextMiles}}</b> ahead</p>
+    {{if not .Traveller}}<p class="hud-dist"{{if or (not .H.DriveStarted) .H.Stay}} hidden{{end}}><b id="hud-nextmi">{{.H.NextMiles}}</b> ahead</p>{{end}}
     {{if not .Traveller}}<p class="hud-s" id="hud-via"{{if not (and $nav .H.Via)}} hidden{{end}}>Navigate goes to <b id="hud-via-name">{{.H.Via}}</b> first</p>{{end}}
     <ol class="hud-ways" id="hud-ways" aria-label="Waypoints, to drive through"{{if not (and .H.DriveStarted .H.Waypoints)}} hidden{{end}}>{{range .H.Waypoints}}<li class="{{if .Passed}}passed{{else}}ahead{{end}}">Waypoint {{.Name}} &middot; {{if .Passed}}passed{{else}}ahead{{end}}</li>{{end}}</ol>
     <p class="hud-s muted no-address" id="hud-no-address"{{if not (and .H.HasNext .H.DriveStarted .H.NavNone)}} hidden{{end}}>No address on file</p>
