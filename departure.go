@@ -10,7 +10,7 @@ import (
 // A stamp is caused by the car (Kris, 2026-11-18). Opening the trip is not the
 // departure: "Start the drive" stores opened_at on the ride and stamps
 // nothing. The start's departure stamp is written by the first position that
-// shows the car has left the start, or by the Driving now button for a phone
+// shows the car has left the start, or by the Traveling now button for a phone
 // that sends no position. Drive time, ETAs and leg timing read the stamp, so
 // they count from the departure alone.
 
@@ -64,7 +64,7 @@ func (a *App) maybeDepart(slug string, lat, lng float64, at time.Time, src strin
 	return true
 }
 
-// rideDepart is Driving now: the departure stamped at the tap, for a phone that
+// rideDepart is Traveling now: the departure stamped at the tap, for a phone that
 // sends no position. A person's explicit tap is its own cause. It opens the
 // trip too, so a trip never opened with a photo can still be set going.
 func (a *App) rideDepart(w http.ResponseWriter, r *http.Request) {

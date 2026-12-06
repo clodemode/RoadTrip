@@ -54,7 +54,7 @@ type hudView struct {
 	// start, with no navigation to it.
 	DriveStarted bool `json:"drive_started"`
 	// Opened is true once the trip was opened with a Start post and the car has
-	// not yet left: the screen reads "Packing, not driving yet" (departure.go).
+	// not yet left: the screen reads "Packing, not traveling yet" (departure.go).
 	Opened    bool   `json:"opened"`
 	StartName string `json:"start_name,omitempty"`
 
