@@ -50,7 +50,16 @@ type changeCaller struct {
 	Name  string
 	Scope string // read or change; a person is change
 	Ride  string // a token's bound trip, "" when unbound
+	// Owner is the person the caller acts for: a token's registering admin,
+	// or the signed-in person. trip.create assigns a new trip to them, and
+	// trip.list lists what they may ride.
+	Owner string
 	user  User
+}
+
+// tokenCaller is the caller a client token names.
+func tokenCaller(t ClientToken) changeCaller {
+	return changeCaller{Kind: callerToken, Name: t.Label, Scope: t.Scope, Ride: t.Ride, Owner: t.CreatedBy}
 }
 
 func (a *App) changeRoutes(mux *http.ServeMux) {
@@ -69,14 +78,14 @@ func changeRefuse(w http.ResponseWriter, status int, msg string) {
 func (a *App) changeCallerOf(w http.ResponseWriter, r *http.Request) (changeCaller, bool) {
 	if _, ok := bearerValue(r); ok {
 		if t, ok := a.auth.clientToken(r); ok && (t.Scope == tokenScopeRead || t.Scope == tokenScopeChange) {
-			return changeCaller{Kind: callerToken, Name: t.Label, Scope: t.Scope, Ride: t.Ride}, true
+			return tokenCaller(t), true
 		}
 		log.Printf("refused: %s %s, the change API takes a client token with scope read or change", r.Method, r.URL.Path)
 		changeRefuse(w, http.StatusForbidden, "the change API takes a client token with scope read or change, or a signed-in session")
 		return changeCaller{}, false
 	}
 	if u, ok := a.auth.sessionUser(r); ok {
-		return changeCaller{Kind: callerUser, Name: u.Name, Scope: tokenScopeChange, user: u}, true
+		return changeCaller{Kind: callerUser, Name: u.Name, Scope: tokenScopeChange, Owner: u.Name, user: u}, true
 	}
 	changeRefuse(w, http.StatusUnauthorized, "authentication required")
 	return changeCaller{}, false
@@ -180,6 +189,14 @@ func (a *App) changeResolve(c changeCaller, op *changeOp, rawArgs json.RawMessag
 		return nil, changeFailure(err)
 	}
 	slug := strings.TrimSpace(tripOfArgs(args))
+	if op.Tripless {
+		if c.Kind == callerToken && c.Ride != "" && op.Writes {
+			log.Printf("refused: %s, client %s is bound to one trip", where, c.Name)
+			return nil, changeRefusal(http.StatusForbidden, "this token is bound to trip "+c.Ride)
+		}
+		canon, _ := json.Marshal(args)
+		return &changeCall{Caller: c, Ride: slug, Args: args, Canon: canon}, nil
+	}
 	switch {
 	case c.Kind == callerToken && c.Ride != "" && slug != "" && slug != c.Ride:
 		log.Printf("refused: %s, client %s is bound to another trip", where, c.Name)
@@ -282,7 +299,7 @@ func (a *App) changeApply(op *changeOp, call *changeCall, given string) changeOu
 		_, _ = a.store.changeAuditAdd(row)
 		return changeOutcome{Status: http.StatusConflict, Body: map[string]any{"error": "refused: the plan says why", "refusals": p.Refusals}}
 	}
-	snap, err := a.changeSnapshot(op, call, hash, p.touches)
+	snap, err := a.changeSnapshot(op, call, hash, p.touches, p.ideas...)
 	if err != nil {
 		log.Printf("change api: snapshot of %s on %s: %v", op.Name, call.Ride, err)
 		return *changeRefusal(http.StatusInternalServerError, "could not keep a snapshot, so nothing was written")
@@ -294,7 +311,7 @@ func (a *App) changeApply(op *changeOp, call *changeCall, given string) changeOu
 		log.Printf("change api: apply %s on %s: %v", op.Name, call.Ride, err)
 		return *changeRefusal(http.StatusInternalServerError, "the apply failed; snapshot "+strconv.FormatInt(snap, 10)+" holds what was there")
 	}
-	after, _ := a.changeRows(call.Ride, p.touches)
+	after, _ := a.changeRows(call.Ride, p.touches, p.ideas...)
 	_ = a.store.changeSnapshotAfter(snap, after)
 	row.Outcome = "applied"
 	id, _ := a.store.changeAuditAdd(row)
@@ -326,10 +343,17 @@ func auditArgs(op *changeOp, canon []byte) string {
 type changeRowsView struct {
 	Stops  []Checkpoint `json:"stops"`
 	Opened string       `json:"opened"`
+	// Ideas are the planner's idea rows an apply touches (planner.go).
+	Ideas []ideaRow `json:"ideas,omitempty"`
 }
 
-func (a *App) changeRows(slug string, ids []int64) (changeRowsView, error) {
+func (a *App) changeRows(slug string, ids []int64, ideas ...int64) (changeRowsView, error) {
 	v := changeRowsView{Stops: []Checkpoint{}}
+	for _, id := range ideas {
+		if row, err := a.store.idea(id); err == nil {
+			v.Ideas = append(v.Ideas, row)
+		}
+	}
 	for _, id := range ids {
 		cp, err := a.store.Checkpoint(id)
 		if err != nil {
@@ -343,8 +367,8 @@ func (a *App) changeRows(slug string, ids []int64) (changeRowsView, error) {
 
 // changeSnapshot keeps the rows an apply touches before it writes, and the
 // trip document under $DATA_DIR/change/<id>/ when the op rewrites it.
-func (a *App) changeSnapshot(op *changeOp, call *changeCall, hash string, touches []int64) (int64, error) {
-	before, err := a.changeRows(call.Ride, touches)
+func (a *App) changeSnapshot(op *changeOp, call *changeCall, hash string, touches []int64, ideas ...int64) (int64, error) {
+	before, err := a.changeRows(call.Ride, touches, ideas...)
 	if err != nil {
 		return 0, err
 	}

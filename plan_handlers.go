@@ -313,6 +313,8 @@ func (a *App) planPage(w http.ResponseWriter, r *http.Request) {
 	a.render(w, r, "plan.html", map[string]any{
 		"Description": cutWords(planDesc, 160), "Title": "Plan", "Marks": marks, "Ride": st.Ride, "Sum": sum, "Opts": st.optViews(choices, guard),
 		"Start": start, "HasFile": st.HasFile, "Plan": page, "PageLeg": pageLeg,
+		// The planner's ideas and notes, signed-in riders only (planner.go).
+		"Planner": a.planIdeas(r, st.Ride.Slug),
 		// Codes in, fixed sentences out; an unknown code is the empty string.
 		"Error": planRefusals[r.URL.Query().Get("error")], "Notice": planNotices[r.URL.Query().Get("ok")],
 	})

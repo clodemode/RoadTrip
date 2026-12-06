@@ -96,6 +96,29 @@
      {{if .Sum.LongDayHours}}A day over {{num .Sum.LongDayHours}} h is flagged as a long day.{{end}}</p>{{end}}
 </section>
 
+{{with .Planner}}<section class="plan-ideas" aria-labelledby="ideas-h">
+  <h2 id="ideas-h">Ideas</h2>
+  {{with .Cost}}{{if or .BookedShown .WithShortlistedShown}}<p class="plan-cost figure">Booked: <b>{{if .BookedShown}}{{range $i, $c := .BookedShown}}{{if $i}}, {{end}}{{$c}}{{end}}{{else}}nothing yet{{end}}</b>{{if .WithShortlistedShown}} <span class="muted">&middot; with the shortlist: {{range $i, $c := .WithShortlistedShown}}{{if $i}}, {{end}}{{$c}}{{end}}</span>{{end}}</p>{{end}}{{end}}
+  {{range .Days}}
+  <h3 class="plan-idea-day" id="ideas-{{.Date}}">{{.Label}}</h3>
+  <ul class="list-unstyled plan-idea-list">{{range .Ideas}}
+    <li class="plan-idea idea-{{.Status}}" data-kind="{{.Kind}}">
+      <span class="pill">{{.KindLabel}}</span>
+      {{if .Link}}<a href="{{.Link}}" rel="noopener noreferrer" target="_blank"><b>{{.Title}}</b></a>{{else}}<b>{{.Title}}</b>{{end}}
+      {{if and .From .To}}<span class="muted">{{.From}} to {{.To}}</span>{{end}}
+      {{with .Place}}<span class="muted">{{.}}</span>{{end}}
+      {{with .EndDate}}<span class="muted">to {{day .}}</span>{{end}}
+      {{with .PriceShown}}<span class="figure">{{.}}</span>{{end}}
+      <span class="idea-status small">{{.Status}}</span>
+      {{with .Provider}}<span class="muted small">{{.}}</span>{{end}}
+      {{with .Notes}}<br><span class="muted small">{{.}}</span>{{end}}
+    </li>{{end}}
+  </ul>
+  {{end}}
+  {{with .Notes}}<h3>Notes</h3>
+  <ul class="list-unstyled plan-notes">{{range .}}<li class="plan-note">{{.Text}} <span class="muted small">{{.By}}</span></li>{{end}}</ul>{{end}}
+</section>{{end}}
+
 <script>window.PLAN = {{json .Plan}};</script>
 <script defer src="/static/js/map_common.js?v={{.V}}"></script>
 <script defer src="/static/js/plan.js?v={{.V}}"></script>

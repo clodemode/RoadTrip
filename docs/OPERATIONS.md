@@ -259,13 +259,23 @@ final: that label and that hash are never registered again. Each use stamps
 
 Every trip change is a named op (`change_ops.go`), planned first and applied
 by its plan hash (`change_handlers.go`, routes in
-[ROUTES](ROUTES.md#the-change-api)). Phase A has three ops:
+[ROUTES](ROUTES.md#the-change-api)). Phase A has three ops; the trip planner
+adds nine more (see [Trip planner](TRIPS.md#trip-planner)):
 
 | op | writes | arguments |
 |---|---|---|
 | `trip.read` | no | `trip`: any trip the caller may ride, not only the one the site shows. Its kind (Road Trip or Island Trip), state, days, stops (numbered from 1, the start), bookings, arrivals and post count; a private stop is its published cell, and the private overlay is never in it |
 | `trip.depart` | yes | `trip`, `at`, `tz`: Traveling now (on every trip, a Road Trip included): the start's departure stamped at `at` or now, and the trip opened |
 | `stop.arrive` | yes | `trip`, `stop`, `at`, `tz`, `clear`: stamp, re-stamp or clear one stop's arrival |
+| `trip.list` | no | `state` (optional): the trips the caller may ride, each with its slug, title, kind, state, dates, visibility and whether the site shows it. It names no trip of its own |
+| `trip.create` | yes | `trip` (the new slug), `title`, `mode` (`FLY` or `CAR`), `start_date` (after today), `end_date`, `origin` and `destination` (a city name each, with its centre's `_lat`, `_lng` and `_tz`): a private trip in planning, its first day from origin to destination, assigned to the person the caller acts for, never the ride the site shows. Refused when the slug exists |
+| `idea.add` | yes | `trip`, `kind`, `title`, `place`, `date`, `end_date`, `tz`, `start`, `end`, `end_tz`, `from`, `to`, `amount_minor`, `currency`, `price_basis`, `people`, `link`, `provider`, `notes`: a priced idea, status `idea` |
+| `idea.update` | yes | `trip`, `idea`, `status` (`idea`, `shortlisted`, `dropped`) and any field of `idea.add`; refused for a booked idea |
+| `idea.book` | yes | `trip`, `idea`: the idea becomes a booking `idea-<id>` in the trip document, status `booked`; refused for a dropped idea |
+| `idea.remove` | yes | `trip`, `idea`: deletes an idea never booked |
+| `stop.upsert` | yes | `trip`, `stop` (to change one; blank adds), `name`, `lat`, `lng`, `tz`, `date`, `planned_arrive`, `kind`, `travel`: a planned stop on a trip the planner drew |
+| `stop.remove` | yes | `trip`, `stop`: removes a planned stop on a trip the planner drew |
+| `note.post` | yes | `trip`, `text`: a text note, shown only on the trip's signed-in pages |
 
 `at` is RFC 3339 with an offset, or a local `2006-01-02T15:04` read in `tz`
 (default the stop's own zone); blank is now, and a time in the future is
@@ -297,6 +307,20 @@ trip works on that trip and is refused (403) on any other. A signed-in person
 is a caller like a token, on the trips they may ride (`mayRide`). The fixed
 push token and an unscoped or backup token are refused: the audit always names
 a client. Register Duet's token as label `duet`, scope `change`.
+
+**Who a caller acts for.** A token acts for the admin who registered it
+(`created_by`), a signed-in person for themselves. `trip.list` lists what that
+person may ride (a bound token: its one trip), and `trip.create` assigns the
+new trip to them and records them as its owner. A token bound to one trip may
+not create a trip.
+
+**The planner's writes** are refused on a finished trip and nowhere else: a
+trip in planning and the trip being travelled now both take ideas, stops and
+notes. A price is integer minor units (`amount_minor`) of an ISO 4217
+`currency`, never a float. A `link` is https. The ideas and notes live in the
+`trip_ideas` and `trip_notes` tables; `idea.book`, `trip.create` and the stop
+ops write the trip document the way `POST /driver/trip` does (checked whole,
+applied through `applyTrip` and the plan guard, then put in place).
 
 ## MCP endpoint
 

@@ -468,11 +468,12 @@ func initTripPlannerScenarios(t *testing.T, sc *godog.ScenarioContext, w *auditW
 			return fmt.Errorf("choosing %s answered %d", trip, r.Code)
 		}
 		body := doAs(t, w.app, w.users["kris"], "GET", "/driver/today", nil).Body.String()
-		re := regexp.MustCompile(`(?s)` + regexp.QuoteMeta(title) + `.{0,400}?` + regexp.QuoteMeta(label))
-		if !re.MatchString(body) {
-			return fmt.Errorf("the Today page does not label %s as %s", title, label)
+		for _, li := range regexp.MustCompile(`(?s)<li[^>]*>.*?</li>`).FindAllString(body, -1) {
+			if strings.Contains(li, title) && strings.Contains(li, ">"+label) {
+				return nil
+			}
 		}
-		return nil
+		return fmt.Errorf("the Today page does not label %s as %s", title, label)
 	})
 	costs := func(trip, key string) ([]string, error) {
 		doc, err := read(trip)

@@ -39,6 +39,10 @@ type changeOp struct {
 	// TouchesFile says the apply rewrites the trip document, so its snapshot
 	// copies the file into $DATA_DIR/change/<id>/ first.
 	TouchesFile bool
+	// Tripless says the op lands on no existing trip: trip.list reads every
+	// trip the caller may ride, trip.create makes one. Its trip argument, if
+	// any, is not resolved to a trip the caller works on.
+	Tripless bool
 	// parse decodes the arguments into the op's own type; unknown fields are
 	// refused.
 	parse func(raw []byte) (any, error)
@@ -67,6 +71,12 @@ type changePlan struct {
 	// at is the instant a stamp op settled on, kept so the apply writes
 	// exactly what the plan showed.
 	at time.Time
+	// doc is the trip document a document op's apply writes, built by the
+	// plan; data is what any other planner op's apply writes (planner.go).
+	doc  []byte
+	data any
+	// ideas are the idea rows an apply touches, whose rows the snapshot keeps.
+	ideas []int64
 }
 
 // opError is an op's refusal of the request itself: bad arguments (400), a
@@ -204,6 +214,8 @@ func tripOfArgs(v any) string {
 		return t.Trip
 	case stopArriveArgs:
 		return t.Trip
+	case interface{ tripSlug() string }:
+		return t.tripSlug()
 	}
 	return ""
 }
@@ -266,6 +278,12 @@ type tripRead struct {
 	Posts     int           `json:"posts"`
 	Days      []tripDay     `json:"days"`
 	Bookings  []tripBooking `json:"bookings"`
+	// The planner (planner.go): the trip's visibility, its ideas by day, what
+	// they cost, and its notes.
+	Visibility string     `json:"visibility"`
+	Ideas      []ideaDay  `json:"ideas"`
+	Cost       tripCost   `json:"cost"`
+	Notes      []tripNote `json:"notes"`
 }
 
 // changeTrip is the trip a stamp op reads: the ride view, and its stops in
@@ -337,6 +355,10 @@ func planTripRead(a *App, c *changeCall) (*changePlan, error) {
 			tb.End = b.End.In(loadLoc(firstOf(b.EndTZ, b.TZ))).Format(time.RFC3339)
 		}
 		out.Bookings = append(out.Bookings, tb)
+	}
+	out.Visibility = a.rideVisibility(r.Slug)
+	if err := a.readPlanner(r.Slug, &out); err != nil {
+		return nil, err
 	}
 	return &changePlan{Summary: fmt.Sprintf("%s, %s: %s, %d stops, %d arrived", r.Name, out.Kind, out.State, n, out.Arrived),
 		Before: out, After: out, Refusals: []string{}, fingerprint: a.changeFingerprint(t)}, nil

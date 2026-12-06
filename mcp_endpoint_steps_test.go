@@ -8,7 +8,6 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
-	"sort"
 	"strings"
 	"testing"
 
@@ -177,19 +176,24 @@ func initMCPEndpointScenarios(t *testing.T, sc *godog.ScenarioContext, w *auditW
 		}
 		return nil
 	})
-	sc.Step(`^the tools are "([^"]*)", "([^"]*)", "([^"]*)" and "([^"]*)"$`, func(a, b, c, d string) error {
+	sc.Step(`^the tools include "([^"]*)", "([^"]*)", "([^"]*)" and "([^"]*)"$`, func(a, b, c, d string) error {
 		list, err := tools()
 		if err != nil {
 			return err
 		}
-		var names []string
+		have := map[string]bool{}
 		for _, tl := range list {
 			n, _ := tl["name"].(string)
-			names = append(names, n)
+			have[n] = true
 		}
-		sort.Strings(names)
-		if got, want := strings.Join(names, ","), strings.Join([]string{a, b, c, d}, ","); got != want {
-			return fmt.Errorf("the tools are %s, want %s", got, want)
+		for _, want := range []string{a, b, c, d} {
+			if !have[want] {
+				return fmt.Errorf("the tools do not include %s", want)
+			}
+		}
+		// One tool per op, and the audit: the list is read off the registry.
+		if len(list) != len(changeOps)+1 {
+			return fmt.Errorf("%d tools for %d ops and the audit", len(list), len(changeOps))
 		}
 		return nil
 	})
@@ -205,8 +209,17 @@ func initMCPEndpointScenarios(t *testing.T, sc *godog.ScenarioContext, w *auditW
 				return fmt.Errorf("tool %s has no object input schema: %v", name, tl["inputSchema"])
 			}
 			props, _ := schema["properties"].(map[string]any)
-			if _, ok := props["trip"]; !ok {
-				return fmt.Errorf("tool %s does not name the argument trip", name)
+			want := []string{"trip"}
+			if op := mcpOpOf(name); op != nil {
+				want = nil
+				for _, arg := range op.Args {
+					want = append(want, arg.Name)
+				}
+			}
+			for _, arg := range want {
+				if _, ok := props[arg]; !ok {
+					return fmt.Errorf("tool %s does not name the argument %s", name, arg)
+				}
 			}
 			if d, _ := tl["description"].(string); strings.TrimSpace(d) == "" {
 				return fmt.Errorf("tool %s has no description", name)
@@ -225,7 +238,8 @@ func initMCPEndpointScenarios(t *testing.T, sc *godog.ScenarioContext, w *auditW
 			schema, _ := tl["inputSchema"].(map[string]any)
 			props, _ := schema["properties"].(map[string]any)
 			_, hasConfirm := props["confirm"]
-			isWrite := name == "roadtrip_trip_depart" || name == "roadtrip_stop_arrive"
+			op := mcpOpOf(name)
+			isWrite := op != nil && op.Writes
 			if hasConfirm != isWrite {
 				return fmt.Errorf("tool %s: confirm offered %v, writes %v", name, hasConfirm, isWrite)
 			}
@@ -238,8 +252,14 @@ func initMCPEndpointScenarios(t *testing.T, sc *godog.ScenarioContext, w *auditW
 				return fmt.Errorf("tool %s does not say to show the plan first: %q", name, d)
 			}
 		}
-		if writes != 2 {
-			return fmt.Errorf("%d write tools, want 2", writes)
+		want := 0
+		for _, op := range changeOps {
+			if op.Writes {
+				want++
+			}
+		}
+		if writes != want || writes < 2 {
+			return fmt.Errorf("%d write tools, want %d", writes, want)
 		}
 		return nil
 	})

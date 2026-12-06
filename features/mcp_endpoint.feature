@@ -31,7 +31,7 @@ Feature: Duet reads and changes a trip through RoadTrip's own MCP endpoint
   Scenario: tools/list has one tool per op and the audit, each with a JSON input schema
     Given kris has registered client "duet" with scope "change"
     When "duet" calls MCP method "tools/list" from an Anthropic address
-    Then the tools are "roadtrip_change_audit", "roadtrip_stop_arrive", "roadtrip_trip_depart" and "roadtrip_trip_read"
+    Then the tools include "roadtrip_change_audit", "roadtrip_stop_arrive", "roadtrip_trip_depart" and "roadtrip_trip_read"
     And each tool has an object input schema naming the op's arguments
     And each write tool takes "confirm" and says to show the plan before calling again with it
 

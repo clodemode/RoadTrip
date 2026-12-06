@@ -88,6 +88,15 @@ unscoped or backup token are refused (403). Bodies are JSON.
 | `GET /driver/change/v1/audit` | every plan and apply the caller may see, newest first (at most 200) |
 | `GET /driver/change/v1/audit/{id}` | one audit row, with its snapshot's before and after |
 
+The ops are listed in [Change API](OPERATIONS.md#change-api); the trip
+planner's (`trip.list`, `trip.create`, `idea.*`, `stop.upsert`, `stop.remove`,
+`note.post`) are described in [Trip planner](TRIPS.md#trip-planner). Each is
+also an MCP tool on `POST /mcp`, read off the same registry.
+
+`GET /plan`, for a signed-in person who may ride the trip shown to them and
+while it is unfinished, also lists the trip's ideas by day (price, link,
+status), what they cost, and its notes. A visitor's `/plan` never shows them.
+
 ## The MCP endpoint
 
 The change API as an MCP server, for Duet (see [MCP endpoint](OPERATIONS.md#mcp-endpoint)).

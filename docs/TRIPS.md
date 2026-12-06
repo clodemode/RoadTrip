@@ -291,8 +291,8 @@ lists them under a top-level `"bookings"`:
 ]
 ```
 
-- `kind` is `flight`, `transfer`, `lodging`, `excursion`, `rental`, `dining` or
-  `other`. A `lodging` is shown twice (check in, check out) and so is a
+- `kind` is `flight`, `transfer`, `lodging`, `excursion`, `rental`, `dining`,
+  `rail` or `other`. A `lodging` is shown twice (check in, check out) and so is a
   `rental` (pick up, return).
 - Every time is **local, with the offset in force there**, and names its zone
   (`tz`, and `end_tz` when the end is somewhere else). A time whose offset is
@@ -319,3 +319,51 @@ ride's bookings day by day, from the trip's first day to its last, each time
 in its own zone, with the next one on top and how long until it. A day with
 nothing booked says which hotel the night is spent in. It is signed-in only:
 bookings say where the traveller is and when.
+
+## Trip planner
+
+A trip can be planned on the site itself, through the change ops
+(`planner.go`, `planner_doc.go`; see [Change API](OPERATIONS.md#change-api)),
+from any client that holds a `change` token or is signed in: a Claude chat
+with the account's connector, Claude Code, or `curl`. Every write is planned
+first and applied by its plan hash, and audited.
+
+1. **`trip.create`** makes the trip: always **private** and **in planning**
+   (its start date must be after today), assigned to the person the caller
+   acts for and recorded as theirs, and never made the ride the site shows. Its
+   first day runs from the origin city to the destination city, each placed at
+   the city's centre: a city or area, never a street address. The document it
+   writes says `"planner": true`.
+2. **`stop.upsert`** and **`stop.remove`** add, change and remove planned stops
+   on a trip the planner drew. Each day that has stops is one leg, drawn
+   straight from the day before's last stop through the day's stops; `travel`
+   says how the day is travelled. A change is refused whole when it would
+   reach an arrived stop, a post or a photo (the plan guard), or put another
+   stop at the number of a stop that has a private address. A trip pushed as a
+   routed document keeps its lines: its stops change by pushing the document.
+3. **Ideas** are priced options beside the bookings. `idea.add` takes a kind
+   (`flight`, `lodging`, `tour`, `day_trip`, `rail`, `transfer`, `rental`,
+   `dining`, `other`), a title, a place (city or area), a day or a range
+   (`date`, `end_date`; a hotel's are check-in and check-out), times local in
+   their zone (a flight's `start` and `end`, with `tz` and `end_tz`, and its
+   `from` and `to` airports), a price as `amount_minor` and `currency` (total,
+   or `per_person` for `people`), an https `link`, a `provider` and short
+   `notes`. An idea moves **idea, shortlisted, booked or dropped**. Several
+   ideas may compete for one night.
+4. **`idea.book`** turns one idea into a booking on the plan, `idea-<id>`, with
+   status `booked`: a tour or a day trip books as an `excursion`, rail as
+   `rail`, a hotel as `lodging`. A time the idea does not give is the day's
+   usual one (check-in 15:00 and check-out 11:00, a tour 09:00, else 12:00).
+   A dropped idea is never booked; a booked idea is not edited or removed as an
+   idea.
+5. **`note.post`** keeps a text note on the trip.
+
+**`trip.read`** gains the ideas, by day and kind, each with its status, and
+the **cost** per currency: what is booked, and what is booked plus
+shortlisted. The signed-in **plan page** of a planning or active trip shows
+the same ideas, cost and notes, read-only. Ideas and notes are shown only on
+the trip's own signed-in surfaces: a visitor, and a driver not assigned to a
+private trip, are told nothing of them.
+
+Nothing searches or buys: the client brings the ideas, and only `idea.book`
+puts one on the plan.
