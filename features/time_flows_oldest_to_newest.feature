@@ -33,9 +33,15 @@ Feature: Time flows oldest to newest, and the latest is on the first screen
     And that post is on the page under the same anchor
 
   Scenario: An arrival newer than every post is the latest point
+    Elm is the fixture's fuzzed finish, so since 2026-12-06 a visitor is told
+    the place and not the time (visitor_sees_no_home_time_and_a_position_the_
+    ride_allows.feature); the trip-keeper is told both.
     Given the car arrived at Elm at 02:00 UTC the next day
     When a visitor opens the Ride page
+    Then the point tile names "Elm" with no time
+    When the trip-keeper opens the Ride page
     Then the point tile names "Elm" at "Wed May 1 · 8:00 PM MDT"
+    When a visitor opens the Ride page
     And the point tile links to the stop "Elm" in the checkpoint list
     And that stop is on the page under the same anchor
 
@@ -100,7 +106,7 @@ Feature: Time flows oldest to newest, and the latest is on the first screen
   Scenario: A finished trip keeps the strip as a record
     Given the trip is finished at Elm at 02:00 UTC the next day
     When a visitor opens the Ride page
-    Then the point tile names "Elm" at "Wed May 1 · 8:00 PM MDT"
+    Then the point tile names "Elm" with no time
     And the Listen Inn card stands in the top band and the strip draws no song tile
     And the photo tile shows the photo of "Evening view" and links to its viewer
     And the page draws no now-playing chip

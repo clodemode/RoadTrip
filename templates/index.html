@@ -11,7 +11,7 @@
   {{with .Point}}<a class="latest-tile latest-point" href="{{.Href}}">
     <span class="latest-k">{{.Label}}</span>
     <b class="latest-v">{{.Name}}</b>
-    <time class="latest-t">{{.Sub}}</time>
+    {{if .Sub}}<time class="latest-t">{{.Sub}}</time>{{end}}
   </a>{{end}}
   {{if not $card}}{{with .Song}}<a class="latest-tile latest-song" href="{{.Href}}">
     <span class="latest-k">{{.Label}}</span>
@@ -104,7 +104,7 @@
   <h2>Checkpoints</h2>
   <ol class="cp-list">
   {{range $leg := .Legs}}{{range .Checkpoints}}
-    {{template "stop_row" (row . $leg.Ord $.Driver $.ChesterOn $.NextID false $.NavLegID $.DriveStarted $.NavAddr)}}
+    {{template "stop_row" (row . $leg.Ord $.Driver $.ChesterOn $.NextID false $.NavLegID $.DriveStarted $.NavAddr $.Authed)}}
     {{range index $.WaysAfter .Ord}}{{template "waypoint_row" .}}{{end}}
   {{end}}{{end}}
   </ol>

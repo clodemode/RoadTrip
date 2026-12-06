@@ -819,9 +819,27 @@ func TestNoSurfaceCarriesTheRawPrivateNumbers(t *testing.T) {
 			t.Fatalf("the fixture on the volume does not contain %s; this test would pass on nothing", raw)
 		}
 	}
+	// A play recorded while the newest pinned post holds the raw private
+	// start (recordPlay reads the post's point and publishes it): /tracks.json
+	// and the Ride page carry the play's point, which must be the snapped
+	// cell. The post is then deleted, so only the play can carry the number.
+	legs := mustLegs(t, app, fixtureSlug)
+	rawLat, rawLng := 40.1234, -100.4321
+	door := mustCreate(t, app, &Post{LegID: legs[0].ID, Kind: "note", TZ: "America/Chicago", Title: "at the door",
+		OccurredAt: utcString(time.Now()), Lat: &rawLat, Lng: &rawLng, PinSource: pinBrowser})
+	if err := app.recordPlay("kris", fixtureSlug, startedPlay{albumID: 7, album: "Invented Album", artist: "Invented Band",
+		title: "Door Song", startKey: 1}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.store.DeletePost(door.ID); err != nil {
+		t.Fatal(err)
+	}
+	if plays, _ := app.store.Plays(fixtureSlug, 10); len(plays) != 1 || plays[0].Lat == nil {
+		t.Fatalf("the play carries no point; the /tracks.json check would pass on nothing: %+v", plays)
+	}
 	paths := []string{"/", "/plan", "/plan?opt-day1=valley&opt-finish=stopover", "/plan.json",
 		"/plan.json?opt-day1=valley", "/plan.json?opt-finish=stopover", "/route.geojson",
-		"/legs/day-1-ridge", "/legs/day-3-direct", "/photos"}
+		"/legs/day-1-ridge", "/legs/day-3-direct", "/photos", "/tracks.json"}
 	for _, token := range []string{"", testToken} {
 		for _, p := range paths {
 			w := send(t, app, "GET", p, token, "", nil)
