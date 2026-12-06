@@ -57,7 +57,7 @@ A live surface for one road trip. **Go static binary + SQLite**, deployed to **F
 | `data/` | local volume stand-in — **gitignored**, holds `roadtrip.sqlite3`, `media/`, `private.json`, `trips/` |
 | `LORE/` | a NESTED clone of the private `clodemode/roadtrip-lore` (gitignored here); YAML LORE, canonical; `lore_yaml_load` materializes it into DB_INTENT. Commit there with `git -C LORE ...` or `lairs_git_commit(repo_name='roadtrip', files='LORE/...')` |
 | `.github/workflows/` | `ci.yml` (once per merge to trunk, the record), `deploy.yml` (dispatch only: prove, mint once, seal, release the digest), `data.yml` (by hand, writes `private.json` only) |
-| `scripts/ci/`, `scripts/hooks/`, `.certify/` | the gate: `gate.sh` (the one runner), `scopes.sh` + `.certify/scopes.map` (path to scopes), `seal.sh` (the release's whole run), `gate.Dockerfile`, the rig `tests/test_scopes.sh`, and the pre-push hook |
+| `scripts/ci/`, `scripts/hooks/`, `.certify/` | the gate: `gate.sh` (the one runner), `scopes.sh` + `.certify/scopes.map` (path to scopes), `seal.sh` (the release's whole run), `gate.Dockerfile`, the rigs `tests/test_scopes.sh` and `tests/test_pre_push.sh`, and the pre-push hook |
 
 ## Running locally
 

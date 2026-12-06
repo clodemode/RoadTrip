@@ -305,6 +305,24 @@ func initListenInnCardScenarios(t *testing.T, sc *godog.ScenarioContext, np *npW
 		return err
 	})
 	sc.Step(`^a visitor opens the noted song link$`, func() error { open(nil, w.noted); return nil })
+	sc.Step(`^(\d+) newer songs have played on the ride$`, func(n int) error {
+		slug, at := w.app.activeSlug(), time.Now()
+		for i := 1; i <= n; i++ {
+			if err := w.app.store.AddPlay(Play{Ride: slug, User: "kris", AlbumID: 7, Album: "Filler", Artist: "Nobody",
+				TrackIdx: 0, Title: fmt.Sprintf("Filler %d", i), StartedAt: utcString(at.Add(time.Duration(i) * time.Second)),
+				TZ: "UTC", StartKey: int64(900000 + i)}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	sc.Step(`^the Play button is armed on the noted song$`, func() error {
+		id := strings.TrimPrefix(w.noted, "/listeninn/song/")
+		if id == "" || !regexp.MustCompile(`<button [^>]*id="np-listen"[^>]*data-id="`+regexp.QuoteMeta(id)+`"`).MatchString(body()) {
+			return fmt.Errorf("the Play button is not armed on the noted song %q", id)
+		}
+		return nil
+	})
 	sc.Step(`^every play belongs to another ride$`, func() error {
 		_, err := w.app.store.db.Exec(`UPDATE plays SET ride_slug = 'another-ride'`)
 		return err

@@ -416,8 +416,17 @@ func (a *App) driverHome(w http.ResponseWriter, r *http.Request) {
 		a.freeSvc().set(a.userOf(r), func(s *freeState) { s.enter(modeDestined) })
 	}
 	// The trip switcher is for the KATE only: elsewhere it costs no query.
-	a.render(w, r, "driver.html", map[string]any{"Title": "Driver", "HUD": true, "H": h, "DriveStarted": a.driveStarted(mine), "DriveOpened": h.Opened, "MyTrips": a.myTrips(r),
+	a.render(w, r, "driver.html", map[string]any{"Title": "Driver", "HUD": true, "H": h, "DriveStarted": a.driveStarted(mine), "DriveOpened": h.Opened, "MyTrips": a.myTrips(r), "Pins": a.drivePins(onRide, mine),
 		"Finished": a.slugFinished(mine), "MapsApps": a.mapsApps(a.userOf(r)), "Notice": r.URL.Query().Get("notice"), "NoticePost": a.noticePost(r, mine), "Destined": st.Mode == modeDestined || (!onRide && !aimless), "Aimless": aimless, "FreeLabel": st.Label, "FreeErr": st.Err, "FreeHave": st.Have})
+}
+
+// drivePins is the driver screen's list of dropped pins, each with its delete
+// control: only for a driver on their own trip.
+func (a *App) drivePins(onRide bool, slug string) []pinRow {
+	if !onRide {
+		return nil
+	}
+	return a.myPins(slug)
 }
 
 // hudJSON is the live HUD: position-aware, with the hazard chips of the leg.

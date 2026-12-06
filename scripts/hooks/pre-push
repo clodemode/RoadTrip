@@ -28,6 +28,16 @@
 #       under an identical gate inherits its green for 24 hours.
 # and the PushGate board row in ABOUT_INTENT (START and END).
 #
+# THE PHASES AND THE THREAD, on that row (the calls ABOUT's and fintrack's
+# hooks make): ABOUT's push_phases.sh is sourced by the $TOOLKIT path, never
+# copied, with no-op stand-ins when it is absent. The START line names the
+# thread behind the push (owner_session, owner_slug); the row id it prints is
+# exported as PUSH_GATE_ROW_ID with PUSH_GATE_REPO=roadtrip, and the lines
+# push.sh said before the row existed are flushed onto it. gate_start, scope
+# and the gate's suite are timed phases; a push the gate lets through says
+# transport START, and a refusal ENDs every open phase as refused. Every board
+# call fails open. Rig: scripts/ci/tests/test_pre_push.sh.
+#
 # INSTALLED by ABOUT/scripts/install-hooks.sh (phase 3) as a symlink from the
 # MAIN checkout's .git/hooks/pre-push, which every .wt/ worktree shares. So the
 # first thing this file does is hand over to the PUSHING checkout's own copy:
@@ -63,13 +73,39 @@ WHOLE_AT="$CERTIFY_DIR/whole-green-at"
 TOOLKIT="$(dirname "$(dirname "$COMMON")")/ABOUT/scripts/ci"
 START_S=$(date +%s)
 mkdir -p "$CERTIFY_DIR" 2>/dev/null || true
+if [ -f "$TOOLKIT/push_phases.sh" ]; then
+  # shellcheck source=/dev/null
+  . "$TOOLKIT/push_phases.sh" 2>/dev/null || true
+fi
+if ! declare -F push_phase_start >/dev/null 2>&1; then
+  push_phase_start() { :; }; push_phase_end() { :; }; push_phase_flush() { :; }; push_phase_close_open() { :; }
+fi
+# THE THREAD BEHIND THIS PUSH: push.sh exports PUSH_SH_OWNER_SESSION and
+# PUSH_SH_OWNER_SLUG; a bare `git push` reads the session variables itself.
+# Cut to the identity charset; a key is on the START line only with a value.
+OWNER=''
+_po="$(printf '%s' "${PUSH_SH_OWNER_SESSION-${CODI_SESSION:-${CLAUDE_CODE_SESSION_ID:-}}}" | tr -cd 'A-Za-z0-9._:-' | cut -c1-120)"
+[ -n "$_po" ] && OWNER="$(printf '\towner_session=%s' "$_po")"
+_po="$(printf '%s' "${PUSH_SH_OWNER_SLUG-${CLAUDE_CODE_HOST_SESSION_ID:-}}" | tr -cd 'A-Za-z0-9._-' | cut -c1-80)"
+[ -n "$_po" ] && OWNER="$OWNER$(printf '\towner_slug=%s' "$_po")"
 
 VERDICT='' STAGE='hook' SCOPES='-' TESTS='-' SUITE_S='-' RANGE='-' TREE='-' PATHS=0 NOTE='' BRANCH='' LOCK_S=''
 clean() { local v; v="$(printf '%s' "${1:-}" | tr '\t\r\n' '   ')"; printf '%s' "${v:--}"; }
 record() {  # record <start|end> <line>
+  local said row
   [ -f "$TOOLKIT/push_gate_record.sh" ] || return 0
-  printf '%s\n' "$2" | bash "$TOOLKIT/push_gate_record.sh" "--$1" --repo roadtrip \
-    ${BRANCH:+--branch "$BRANCH"} ${PUSH_SH_LOG_DIR:+--log-dir "$PUSH_SH_LOG_DIR"} >&2 || true
+  said="$(printf '%s\n' "$2" | bash "$TOOLKIT/push_gate_record.sh" "--$1" --repo roadtrip \
+    ${BRANCH:+--branch "$BRANCH"} ${PUSH_SH_LOG_DIR:+--log-dir "$PUSH_SH_LOG_DIR"} 2>&1 >/dev/null)" || true
+  [ -n "$said" ] && printf '%s\n' "$said" >&2
+  if [ "$1" = start ]; then
+    row="$(printf '%s\n' "$said" | sed -n 's/.*[( ]row \([0-9][0-9]*\)[);].*/\1/p' | head -n 1)"
+    if [ -n "$row" ]; then
+      PUSH_GATE_ROW_ID="$row" PUSH_GATE_REPO=roadtrip
+      export PUSH_GATE_ROW_ID PUSH_GATE_REPO
+      push_phase_flush
+    fi
+  fi
+  return 0
 }
 run_fields() {
   printf 'run_id=%s\tattempt=%s\tdry_run=%s' "$(clean "${PUSH_SH_RUN_ID:-}")" "$(clean "${PUSH_SH_ATTEMPT:-}")" "$(clean "${PUSH_SH_DRY:-}")"
@@ -77,6 +113,13 @@ run_fields() {
 on_exit() {
   local rc=$? line head
   [ -n "$VERDICT" ] || { if [ "$rc" -eq 0 ]; then VERDICT=ALLOWED; else VERDICT=REFUSED; fi; }
+  if [ "$rc" -eq 0 ] && [ "$RANGE" != '-' ]; then
+    push_phase_start transport "the gate let the push through; git transfers next"
+  elif [ "$rc" -eq 0 ]; then
+    push_phase_close_open green "$(clean "$NOTE")"
+  else
+    push_phase_close_open refused "$(clean "$NOTE")"
+  fi
   head="$(git -C "$(dirname "$SELF")" rev-parse --abbrev-ref HEAD 2>/dev/null)@$(git -C "$(dirname "$SELF")" rev-parse --short HEAD 2>/dev/null)"
   line="$(printf 'ts=%s\tverdict=%s\tstage=%s\trc=%s\trange=%s\ttree=%s\tpaths=%s\trule=%s\tselected=-\toutcome=%s\tpassed=%s\tcollected=%s\tsuite_s=%s\twall_s=%s\tlock_wait_s=%s\tcheckout=%s\thook=%s\thook_head=%s\t%s\tnote=%s' \
     "$(date +%Y-%m-%dT%H:%M:%S%z)" "$VERDICT" "$( [ "$rc" -eq 0 ] && echo - || echo "$STAGE")" "$rc" "$RANGE" "$TREE" "$PATHS" \
@@ -108,7 +151,10 @@ BASE="$(git merge-base "$TIP" "$TRUNK" 2>/dev/null)" \
   || refuse "cannot find where $TIP leaves $REMOTE_NAME/trunk (git fetch $REMOTE_NAME trunk, then push again), so the range is unmeasured"
 RANGE="$BASE..$TIP"
 TREE="$(git rev-parse -q --verify "$TIP^{tree}" 2>/dev/null)" || refuse "cannot read the tree of $TIP"
-record start "$(printf 'ts=%s\trange=%s\tcheckout=%s\thook=%s\t%s' "$(date +%Y-%m-%dT%H:%M:%S%z)" "$RANGE" "$(clean "$REPO_ROOT")" "$(clean "$SELF")" "$(run_fields)")"
+# gate_start: push.sh opened it before `git push`; a bare git push opens it here.
+case " ${_PP_OPEN:-} " in *" gate_start "*) ;; *) push_phase_start gate_start "the pre-push hook and the board row" ;; esac
+record start "$(printf 'ts=%s\trange=%s\tcheckout=%s\thook=%s\t%s' "$(date +%Y-%m-%dT%H:%M:%S%z)" "$RANGE" "$(clean "$REPO_ROOT")" "$(clean "$SELF")" "$(run_fields)")$OWNER"
+push_phase_end gate_start green "${PUSH_GATE_ROW_ID:+board row $PUSH_GATE_ROW_ID opened}"
 
 CHANGED="$(git diff --name-only "$BASE" "$TIP" 2>/dev/null)" || refuse "git diff $RANGE failed, so the changed paths are unmeasured"
 PATHS="$(printf '%s\n' "$CHANGED" | grep -c .)"
@@ -128,21 +174,28 @@ fi
   || refuse "the checkout has uncommitted or untracked files; the gate would judge them instead of the tip. Commit them or move them out, then push."
 
 # --- changed paths to scopes ----------------------------------------------------
+push_phase_start scope "the $PATHS changed path(s) through .certify/scopes.map"
 SCOPES="$(printf '%s\n' "$CHANGED" | bash "$REPO_ROOT/scripts/ci/scopes.sh" 2> "$CERTIFY_DIR/.scopes.err")"; src=$?
 if [ "$src" -ne 0 ]; then
   cat "$CERTIFY_DIR/.scopes.err" >&2
   SCOPES='-'
   refuse "the path-to-scope map could not place every changed path (scripts/ci/scopes.sh exit $src); an unmapped path is never waved through" scopes
 fi
+push_phase_end scope green "scopes $SCOPES"
 say "pre-push: $PATHS changed path(s) against $REMOTE_NAME/trunk select scopes: $SCOPES"
 
 # --- the gate-input key and the green-tree sidecar ------------------------------
-sha() { shasum -a 256 "$@" 2>/dev/null | shasum -a 256 | cut -c1-64; }
+# The key is green_trees.py's own (`key`): this hook, every file of
+# scripts/ci (the gate the hook runs), and, since roadtrip has no compose
+# service to read them from, its DECLARED config (the scope map) and image
+# (the gate image recipe and go.mod, which names the Go it is built on). A key
+# that cannot be computed is no key: nothing inherits and nothing is recorded.
 KEY=''
 if [ -f "$TOOLKIT/green_trees.py" ] && command -v python3 >/dev/null 2>&1; then
-  KEY="$(printf 'hook=%s\ttoolkit=%s\tconfig=%s\timage=%s' "$(sha "$SELF")" \
-    "$(sha "$REPO_ROOT/scripts/ci/gate.sh" "$REPO_ROOT/scripts/ci/scopes.sh")" "$(sha "$REPO_ROOT/.certify/scopes.map")" \
-    "$(sha "$REPO_ROOT/scripts/ci/gate.Dockerfile" "$REPO_ROOT/go.mod")")"
+  KEY="$(python3 -I "$TOOLKIT/green_trees.py" key --repo-root "$REPO_ROOT" --main-root "$REPO_ROOT" \
+    --toolkit-dir "$REPO_ROOT/scripts/ci" --hook "$SELF" \
+    --config-file "$REPO_ROOT/.certify/scopes.map" \
+    --image-file "$REPO_ROOT/scripts/ci/gate.Dockerfile" --image-file "$REPO_ROOT/go.mod" 2>/dev/null)" || KEY=''
 fi
 WHOLE=0; [ "$SCOPES" = 'static,js,unit,features,rigs' ] || [ "$SCOPES" = 'static,js,unit,features,rigs,image' ] && WHOLE=1
 if [ -n "$KEY" ]; then
@@ -191,6 +244,8 @@ GATE_LOG="${PUSH_SH_LOG_DIR:-$CERTIFY_DIR/gate-logs/$(date -u +%Y%m%dT%H%M%SZ)-$
 mkdir -p "$GATE_LOG" 2>/dev/null || refuse "cannot make the gate log dir $GATE_LOG"
 STAGE=gate
 OUT="$GATE_LOG/gate.out"
+PASS_NAME=select; [ "$WHOLE" -eq 1 ] && PASS_NAME=whole
+push_phase_start suite "$PASS_NAME" "scripts/ci/gate.sh --scopes $SCOPES"
 if [ -f "$TOOLKIT/host_lock.sh" ] && [ -z "${CERTIFY_HOST_LOCK_HELD_BY:-}" ]; then
   bash "$TOOLKIT/host_lock.sh" -- bash "$REPO_ROOT/scripts/ci/gate.sh" --docker --scopes "$SCOPES" --log-dir "$GATE_LOG" 2>&1 | tee "$OUT" >&2
   grc="${PIPESTATUS[0]}"
@@ -205,6 +260,7 @@ LOCK_S="$(sed -n 's/^host_lock: took the host-wide suite lock after \([0-9][0-9]
 [ -n "$LOCK_S" ] && say "pre-push: waited ${LOCK_S}s for the host-wide suite lock before the gate ran"
 TESTS="$(printf '%s' "$last" | sed -n 's/.* tests=\([0-9][0-9]*\) .*/\1/p')"; [ -n "$TESTS" ] || TESTS='-'
 SUITE_S="$(printf '%s' "$last" | sed -n 's/.* wall=\([0-9][0-9]*\)s .*/\1/p')"; [ -n "$SUITE_S" ] || SUITE_S='-'
+if [ "$grc" -eq 0 ]; then push_phase_end suite "$PASS_NAME" green "$TESTS tests"; else push_phase_end suite "$PASS_NAME" red "gate exit $grc"; fi
 
 case "$grc" in
   0) case "$last" in

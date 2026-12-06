@@ -281,6 +281,7 @@ func (a *App) routes() http.Handler {
 	mux.Handle("POST /chester/ask", a.requireRide(a.chesterAsk))
 	// Drop Pin: anyone signed in, driver or rider (drop_pin.go).
 	mux.Handle("POST /driver/pin", a.requireRide(a.dropPin))
+	mux.Handle("POST /driver/pin/{id}/delete", a.requireRide(a.pinDelete))
 	mux.Handle("POST /driver/maps", a.requireAuth(a.setMapsApp))
 	mux.Handle("GET /chester/preferences", a.requireAuth(a.chesterPreferencesJSON))
 	mux.Handle("POST /chester/preferences", a.requireRide(a.chesterPreferences))
@@ -1338,7 +1339,7 @@ func (a *App) ridePage(w http.ResponseWriter, r *http.Request, ask *listenAsk) {
 	data["NowPlaying"] = np
 	data["Latest"] = a.latestFor(rv, posts, time.Now()) // nil: nothing yet, no strip
 	data["ListenLine"] = a.listenLine(rv.Ride.Slug)
-	if !a.listenCard(w, r, data, np, rv.Ride.Name, ask) {
+	if !a.listenCard(w, r, data, np, rv.Ride.Slug, rv.Ride.Name, ask) {
 		return
 	}
 	if data["Description"] == nil {

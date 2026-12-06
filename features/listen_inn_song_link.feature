@@ -32,6 +32,19 @@ Feature: A link opens the Ride page with the Listen Inn card open on one song
     Then the page's own address in its head is the song link
     And the preview title and description name "Come Together" and "The Beatles"
 
+  Scenario: A song link older than the newest 200 plays still opens on its song
+    The card lists the newest 200 plays; a link shared on day one must not
+    stop opening once 200 newer songs have played, while /tracks/{id}/audio
+    still plays it
+    (todo-roadtrip-a-listen-inn-song-link-older-than-the-newest-200-plays-answers-404-because-the-card-list-is-capped-at-200).
+    When the driver's player reports track "Come Together" of album 42 "Abbey Road" by "The Beatles" started
+    And a visitor notes the song link of "Come Together"
+    And 200 newer songs have played on the ride
+    And a visitor opens the noted song link
+    Then the link answers 200 and the card is open
+    And the card says "Come Together" by "The Beatles" is ready to play
+    And the Play button is armed on the noted song
+
   Scenario: A song that is not on this trip is a 404 that says so
     When the driver's player reports track "Come Together" of album 42 "Abbey Road" by "The Beatles" started
     And a visitor follows the link "/listeninn/song/0123456789abcdef"

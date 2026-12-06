@@ -38,7 +38,7 @@ func (a *App) listenInnSong(w http.ResponseWriter, r *http.Request) {
 
 // listenCard fills what the card reads. ask is nil on the plain Ride page.
 // It answers false when it has already written the response.
-func (a *App) listenCard(w http.ResponseWriter, r *http.Request, data map[string]any, doc *tracksDoc, rideName string, ask *listenAsk) bool {
+func (a *App) listenCard(w http.ResponseWriter, r *http.Request, data map[string]any, doc *tracksDoc, rideSlug, rideName string, ask *listenAsk) bool {
 	if doc == nil || len(doc.Tracks) == 0 {
 		if ask == nil {
 			return true
@@ -64,19 +64,32 @@ func (a *App) listenCard(w http.ResponseWriter, r *http.Request, data map[string
 	}
 	for i := range doc.Tracks {
 		if v := doc.Tracks[i]; v.ID != "" && v.ID == ask.song {
-			data["ListenSong"] = &v
-			data["ListenArm"] = v.ID
-			data["Title"] = fmt.Sprintf("%s by %s · Listen Inn", v.Track, v.Artist)
-			from := ""
-			if v.Album != "" {
-				from = " from " + v.Album
-			}
-			data["Description"] = fmt.Sprintf("%s by %s%s, played on %s.", v.Track, v.Artist, from, rideName)
+			listenSong(data, v, rideName)
 			return true
 		}
+	}
+	// The list holds the newest tracksListCap plays only; an older song of
+	// this ride is read by itself and shown above it, as /tracks/{id}/audio
+	// still plays it. Row: todo-roadtrip-a-listen-inn-song-link-older-than-
+	// the-newest-200-plays-answers-404-because-the-card-list-is-capped-at-200.
+	if p, ok := a.store.PlayByPub(rideSlug, ask.song); ok {
+		listenSong(data, p.view(), rideName)
+		return true
 	}
 	data["ListenMissing"] = true
 	data["Title"] = "Listen Inn"
 	data["Status"] = http.StatusNotFound // render writes it after its own headers
 	return true
+}
+
+// listenSong opens the card on one song: armed, titled and described.
+func listenSong(data map[string]any, v playView, rideName string) {
+	data["ListenSong"] = &v
+	data["ListenArm"] = v.ID
+	data["Title"] = fmt.Sprintf("%s by %s · Listen Inn", v.Track, v.Artist)
+	from := ""
+	if v.Album != "" {
+		from = " from " + v.Album
+	}
+	data["Description"] = fmt.Sprintf("%s by %s%s, played on %s.", v.Track, v.Artist, from, rideName)
 }

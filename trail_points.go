@@ -117,6 +117,17 @@ func (a *App) dropHUDTrailPoint(slug string, lat, lng float64, now time.Time) bo
 	return a.dropTrailPoint(slug, lat, lng, trailSourceHUD, now)
 }
 
+// DeletePin removes one dropped pin of one ride. It answers false, and
+// removes nothing, for a point that is not a pin of that ride.
+func (s *Store) DeletePin(rideSlug string, id int64) (bool, error) {
+	res, err := s.db.Exec(`DELETE FROM trail_points WHERE id=? AND ride_slug=? AND source=?`, id, rideSlug, trailSourcePin)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}
+
 // LastTrailPoint is a ride's newest trail point from one source, nil for none.
 func (s *Store) LastTrailPoint(rideSlug, source string) (*TrailPoint, error) {
 	var t TrailPoint
