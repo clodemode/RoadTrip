@@ -109,7 +109,7 @@
       .then(function () { if (hasTimer) clearTimeout(timer); });
     return Promise.race([work, limit]);
   }
-  if (typeof module !== 'undefined' && module.exports) module.exports = { telemetryBody: telemetryBody, isMoving: isMoving, navTapBody: navTapBody, navResultBody: navResultBody, driveTracks: driveTracks, driveBody: driveBody, stopRowState: stopRowState };
+  if (typeof module !== 'undefined' && module.exports) module.exports = { telemetryBody: telemetryBody, isMoving: isMoving, navTapBody: navTapBody, navResultBody: navResultBody, driveTracks: driveTracks, driveBody: driveBody, stopRowState: stopRowState, centreText: centreText };
   // The shell's card (player.js) reuses this one function for its Ask Chester button.
   if (typeof window !== 'undefined') { driveTracks.body = driveBody; window.RTDriveTracks = driveTracks; }
   // The page inside the player shell's frame starts the shell's player, not one of its own.
@@ -205,6 +205,17 @@
     });
   }
 
+  // The centre of the screen: the headline word and the line under it. Before
+  // the drive starts it is the start, never "Next"; on a stay day nothing is
+  // under way, so it says where the traveller is staying. Pure; exported for node.
+  function centreText(h) {
+    if (!h.drive_started) {
+      return { k: 'Drive', next: h.opened ? ((h.depart && h.depart.packing) || 'Packing, not traveling yet') : 'Start \u00b7 ' + (h.start_name || '') };
+    }
+    if (h.stay) return { k: 'Staying', next: h.tonight_name || '' };
+    return { k: 'Next', next: h.has_next ? h.next_name : 'No stop ahead' };
+  }
+
   function paint(h) {
     if (h.free) {
       paintChips(h);
@@ -232,11 +243,12 @@
     var nav = h.drive_started && h.has_next && !h.nav_none;
     var noAddr = $('hud-no-address');
     if (noAddr) noAddr.hidden = !(h.drive_started && h.has_next && h.nav_none);
-    setText('hud-k', h.drive_started ? 'Next' : 'Drive');
-    setText('hud-next', !h.drive_started ? (h.opened ? ((h.depart && h.depart.packing) || 'Packing, not traveling yet') : 'Start \u00b7 ' + (h.start_name || '')) : (h.has_next ? h.next_name : 'No stop ahead'));
+    var centre = centreText(h);
+    setText('hud-k', centre.k);
+    setText('hud-next', centre.next);
     setText('hud-nextmi', h.next_miles);
     var mi = $('hud-nextmi');
-    if (mi && mi.parentNode) mi.parentNode.hidden = !h.drive_started;
+    if (mi && mi.parentNode) mi.parentNode.hidden = !h.drive_started || !!h.stay;
     var via = $('hud-via');
     if (via) {
       setText('hud-via-name', h.via || '');

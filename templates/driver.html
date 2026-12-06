@@ -4,12 +4,20 @@
 {{with .NoticePost}}<form method="post" action="/driver/post/{{.ID}}/fuzz" class="post-fuzz">
   <button class="btn btn-sm btn-outline-primary">Fuzz This</button>
   <span class="muted small">&mdash; make that post&rsquo;s location inexact</span></form>{{end}}
-<section class="hud" id="hud" data-url="/driver/hud.json"{{if .SimOn}} data-sim="1"{{end}}>
+<section class="hud" id="hud" data-url="/driver/hud.json"{{if .SimOn}} data-sim="1"{{end}}{{if .Traveller}} data-traveller="1"{{end}}>
+  {{with .Lead}}<section class="hud-today" id="hud-today" aria-label="Today's bookings">
+    <h2 class="hud-k">Today</h2>
+    {{with .Next}}<p class="today-next-when">Next {{$.Lead.NextIn}}: <b>{{if .Verb}}{{.Verb}}: {{end}}{{.Title}}</b> &middot; {{.Clock}}</p>{{end}}
+    {{if and .Day .Day.Rows}}<ol class="today-list">{{range .Day.Rows}}
+      <li class="today-row state-{{.State}}"><span class="today-clock">{{.Clock}}</span><span class="today-what"><b>{{if .Verb}}{{.Verb}}: {{end}}{{.Title}}</b>{{with .Where}}<br><span class="small">{{.}}</span>{{end}}</span></li>{{end}}
+    </ol>{{else if and .Day .Day.Stay}}<p class="hud-s">At {{.Day.Stay}}. Nothing booked today.</p>{{else}}<p class="hud-s">Nothing booked today.</p>{{end}}
+    <a class="hud-s" href="/driver/today">Every booking</a>
+  </section>{{end}}
 
   {{if not (or .Destined .Aimless)}}<header class="hud-top" aria-label="Gauges">
     <div class="hud-gauge"><span class="hud-k">Day</span><b class="hud-v" id="hud-day">{{if .H.DayN}}{{if eq .H.DayTotal 1}}Today{{else}}{{.H.DayN}} of {{.H.DayTotal}}{{end}}{{else}}—{{end}}</b><span class="hud-s" id="hud-leg">{{.H.LegName}}</span></div>
-    <div class="hud-gauge"><span class="hud-k">Done</span><b class="hud-v" id="hud-done">{{.H.MilesDone}}</b></div>
-    <div class="hud-gauge"><span class="hud-k">Left</span><b class="hud-v" id="hud-left">{{.H.MilesLeft}}</b></div>
+    {{if not .Traveller}}<div class="hud-gauge"><span class="hud-k">Done</span><b class="hud-v" id="hud-done">{{.H.MilesDone}}</b></div>
+    <div class="hud-gauge"><span class="hud-k">Left</span><b class="hud-v" id="hud-left">{{.H.MilesLeft}}</b></div>{{end}}
     <div class="hud-gauge"{{if .Finished}} hidden{{end}}><span class="hud-k">ETA <span id="hud-tonight">{{.H.TonightName}}</span></span><b class="hud-v" id="hud-eta">{{.H.ETA}}</b><span class="hud-s" id="hud-pace">{{.H.ETAPace}}</span></div>
     <div class="hud-gauge"><span class="hud-k">Clock</span><b class="hud-v" id="hud-tz">{{.H.TZ}}</b></div>
     <p class="hud-cross" id="hud-cross" role="status"{{if not .H.Crossing}} hidden{{end}}>{{.H.Crossing}}</p>
@@ -17,18 +25,18 @@
   </header>{{end}}
 
   {{if or (not (or .Destined .Aimless)) (not .Driver)}}{{$snav := and .H.HasNext .H.DriveStarted (not .H.NavNone)}}<nav class="stop-row" id="stop-row" aria-label="At a stop">
-    {{if .Driver}}{{if $snav}}<a class="stop-btn" id="stop-navigate" href="{{.H.NavHref}}" rel="noopener"><span class="stop-ico" aria-hidden="true">&#129517;</span>Navigate<span class="stop-sub" id="stop-navigate-sub">to {{.H.NavTo}}</span></a>
-    {{else}}<a class="stop-btn" id="stop-navigate" role="link" aria-disabled="true"><span class="stop-ico" aria-hidden="true">&#129517;</span>Navigate<span class="stop-sub" id="stop-navigate-sub">{{if and .H.HasNext .H.DriveStarted}}No address on file{{else}}No stop ahead{{end}}</span></a>{{end}}
+    {{if .Driver}}{{if not $.Traveller}}{{if $snav}}<a class="stop-btn" id="stop-navigate" href="{{.H.NavHref}}" rel="noopener"><span class="stop-ico" aria-hidden="true">&#129517;</span>Navigate<span class="stop-sub" id="stop-navigate-sub">to {{.H.NavTo}}</span></a>
+    {{else}}<a class="stop-btn" id="stop-navigate" role="link" aria-disabled="true"><span class="stop-ico" aria-hidden="true">&#129517;</span>Navigate<span class="stop-sub" id="stop-navigate-sub">{{if and .H.HasNext .H.DriveStarted}}No address on file{{else}}No stop ahead{{end}}</span></a>{{end}}{{end}}
     <a class="stop-btn" id="stop-checkin" role="link" aria-disabled="true"><span class="stop-ico" aria-hidden="true">&#9989;</span>Check in<span class="stop-sub" id="stop-checkin-sub">Not at a stop</span></a>{{end}}
     <a class="stop-btn" id="stop-post" href="/driver/post"><span class="stop-ico" aria-hidden="true">&#128247;</span>Post a photo</a>
     <button type="button" class="stop-btn" id="stop-droppin" aria-label="Drop a pin on the map where the phone is"><span class="stop-ico" aria-hidden="true">&#128205;</span>Drop Pin</button>
     {{if and .Driver .ChesterOn}}<a class="stop-btn" id="stop-chester" href="/chester"><span class="stop-ico" aria-hidden="true"><img class="ch-icon" src="/static/img/chester.svg?v={{.V}}" alt="" width="24" height="24"></span>Ask Chester</a>{{end}}
   </nav>
-  {{if .Driver}}<form class="stop-maps" method="post" action="/driver/maps" aria-label="Maps app for Navigate"><span>Navigate opens</span>
+  {{if and .Driver (not .Traveller)}}<form class="stop-maps" method="post" action="/driver/maps" aria-label="Maps app for Navigate"><span>Navigate opens</span>
     {{range .MapsApps}}<button class="btn btn-sm btn-outline-dark" name="app" value="{{.Key}}" aria-pressed="{{.On}}">{{.Name}}</button>{{end}}</form>{{end}}{{end}}
 
-  {{if .TracksOn}}<section class="hud-tracks" id="rt-card" aria-label="RoadTracks">
-    <h2 class="hud-k">RoadTracks</h2>
+  {{if .TracksOn}}<section class="hud-tracks" id="rt-card" aria-label="{{.MusicTitle}}">
+    <h2 class="hud-k">{{.MusicTitle}}</h2>
     <form class="hud-dest" id="rt-form" role="search" aria-label="RoadTracks">
       <input class="form-control" id="rt-q" type="search" placeholder="Album or artist" autocomplete="off" aria-label="Search the music library">
       <button class="btn btn-outline-dark" type="submit">Search</button>
@@ -105,12 +113,12 @@
       <button class="btn btn-sm btn-outline-dark" name="mode" value="aimless">FreeLance: Aimless</button>
     </form>
     {{$nav := and .H.HasNext .H.DriveStarted (not .H.NavNone)}}
-    <p class="hud-k" id="hud-k">{{if .H.DriveStarted}}Next{{else}}Drive{{end}}</p>
-    <p class="hud-next" id="hud-next">{{if .H.Opened}}{{.H.Depart.Packing}}{{else if not .H.DriveStarted}}Start &middot; {{.H.StartName}}{{else if .H.HasNext}}{{.H.NextName}}{{else}}No stop ahead{{end}}</p>
+    <p class="hud-k" id="hud-k">{{if not .H.DriveStarted}}Drive{{else if .H.Stay}}Staying{{else}}Next{{end}}</p>
+    <p class="hud-next" id="hud-next">{{if .H.Opened}}{{.H.Depart.Packing}}{{else if not .H.DriveStarted}}Start &middot; {{.H.StartName}}{{else if .H.Stay}}{{.H.TonightName}}{{else if .H.HasNext}}{{.H.NextName}}{{else}}No stop ahead{{end}}</p>
     {{if and .Driver .H.Opened}}<form method="post" action="/driver/ride/depart"><button class="btn btn-primary btn-lg start-drive" id="hud-depart">{{.H.Depart.Now}}</button></form>
     {{else if and .Driver (not .H.DriveStarted)}}<a class="btn btn-primary btn-lg start-drive" href="/driver/post">Start the drive</a>{{end}}
-    <p class="hud-dist"{{if not .H.DriveStarted}} hidden{{end}}><b id="hud-nextmi">{{.H.NextMiles}}</b> ahead</p>
-    <p class="hud-s" id="hud-via"{{if not (and $nav .H.Via)}} hidden{{end}}>Navigate goes to <b id="hud-via-name">{{.H.Via}}</b> first</p>
+    <p class="hud-dist"{{if or (not .H.DriveStarted) .H.Stay}} hidden{{end}}><b id="hud-nextmi">{{.H.NextMiles}}</b> ahead</p>
+    {{if not .Traveller}}<p class="hud-s" id="hud-via"{{if not (and $nav .H.Via)}} hidden{{end}}>Navigate goes to <b id="hud-via-name">{{.H.Via}}</b> first</p>{{end}}
     <ol class="hud-ways" id="hud-ways" aria-label="Waypoints, to drive through"{{if not (and .H.DriveStarted .H.Waypoints)}} hidden{{end}}>{{range .H.Waypoints}}<li class="{{if .Passed}}passed{{else}}ahead{{end}}">Waypoint {{.Name}} &middot; {{if .Passed}}passed{{else}}ahead{{end}}</li>{{end}}</ol>
     <p class="hud-s muted no-address" id="hud-no-address"{{if not (and .H.HasNext .H.DriveStarted .H.NavNone)}} hidden{{end}}>No address on file</p>
     <ul class="hud-chips" id="hud-chips" aria-label="Hazards on this leg" aria-live="polite">

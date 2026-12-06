@@ -401,14 +401,17 @@ func (a *App) driverHome(w http.ResponseWriter, r *http.Request) {
 	onRide := a.auth.mayRide(r, mine, a.activeSlug())
 	aimless := st.Mode == modeAimless
 	var h hudView
+	var lead *travellerDay
 	// Aimless is not the plan: its screen is drawn without the ride's numbers.
 	if onRide && !aimless {
 		var err error
-		if h, _, err = a.hudData(mine, time.Now(), nil, nil, false, a.navAddresses(r)); err != nil {
+		now := a.todayNow()
+		if h, _, err = a.hudData(mine, now, nil, nil, false, a.navAddresses(r)); err != nil {
 			http.Error(w, "the ride could not be read", http.StatusInternalServerError)
 			return
 		}
 		a.pickMaps(&h, a.userOf(r))
+		lead = a.travellerToday(mine, now)
 	}
 	// A driver on no ride has only FreeLance Destined, which has no ride; the
 	// screen is drawn that way, so the mode it polls for is set to match.
@@ -417,7 +420,7 @@ func (a *App) driverHome(w http.ResponseWriter, r *http.Request) {
 	}
 	// The trip switcher is for the KATE only: elsewhere it costs no query.
 	a.render(w, r, "driver.html", map[string]any{"Title": "Driver", "HUD": true, "H": h, "DriveStarted": a.driveStarted(mine), "DriveOpened": h.Opened, "MyTrips": a.myTrips(r), "Pins": a.drivePins(onRide, mine),
-		"Finished": a.slugFinished(mine), "MapsApps": a.mapsApps(a.userOf(r)), "Notice": r.URL.Query().Get("notice"), "NoticePost": a.noticePost(r, mine), "Destined": st.Mode == modeDestined || (!onRide && !aimless), "Aimless": aimless, "FreeLabel": st.Label, "FreeErr": st.Err, "FreeHave": st.Have})
+		"Finished": a.slugFinished(mine), "MapsApps": a.mapsApps(a.userOf(r)), "Notice": r.URL.Query().Get("notice"), "NoticePost": a.noticePost(r, mine), "Destined": st.Mode == modeDestined || (!onRide && !aimless), "Aimless": aimless, "FreeLabel": st.Label, "FreeErr": st.Err, "FreeHave": st.Have, "Lead": lead})
 }
 
 // drivePins is the driver screen's list of dropped pins, each with its delete

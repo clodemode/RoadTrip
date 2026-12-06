@@ -431,3 +431,36 @@ func (a *App) todayPage(w http.ResponseWriter, r *http.Request) {
 		"Empty": len(bs) == 0,
 	})
 }
+
+// travellerDay is what the Traveller screen leads with: today's bookings and
+// the next one, with how long until it. The private overlay's detail stays on
+// the Today page.
+type travellerDay struct {
+	Day    *todayDay
+	Next   *todayRow
+	NextIn string
+}
+
+// travellerToday is the lead of the Traveller screen for ride slug, nil for a
+// trip whose /driver is not the Traveller screen.
+func (a *App) travellerToday(slug string, now time.Time) *travellerDay {
+	rv, err := a.loadRideSlug(slug)
+	if err != nil || rv.Ride == nil || !travellerScreen(rv.Ride.Mode) {
+		return nil
+	}
+	out := &travellerDay{}
+	bs, err := a.rideBookings(rv.Ride.Slug)
+	if err != nil {
+		return out
+	}
+	days, next := todayPlan(bs, rv.Ride, now, nil)
+	for i := range days {
+		if days[i].Today {
+			out.Day = &days[i]
+		}
+	}
+	if next != nil {
+		out.Next, out.NextIn = next, untilText(now, next.At)
+	}
+	return out
+}

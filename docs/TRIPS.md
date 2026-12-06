@@ -320,6 +320,16 @@ in its own zone, with the next one on top and how long until it. A day with
 nothing booked says which hotel the night is spent in. It is signed-in only:
 bookings say where the traveller is and when.
 
+**The Traveller screen.** On a flying trip (ride `mode` `FLY`, an Island Trip)
+`/driver` is the Traveller screen (Kris, 2026-12-06): the masthead, the
+breadcrumb and the title say Traveller, and it leads with today's bookings
+(without the private detail, which stays on Today), then Post a photo and
+Check in. It keeps the clocks-change strip, the ETA and the music card, which
+an Island Trip titles Island Vibes. It drops Navigate, the maps-app choice and
+the miles done and left. A road trip's driver screen is unchanged. On a stay
+day either screen's centre reads Staying and the place, not "No stop ahead".
+Proved by `features/traveller_screen_for_a_flying_trip.feature`.
+
 ## Trip planner
 
 A trip can be planned on the site itself, through the change ops

@@ -350,9 +350,19 @@ func hudGridPlaced(tpl, css string) error {
 		return fmt.Errorf("the .hud rule declares no grid-template-areas")
 	}
 	declared := map[string]bool{}
-	for _, row := range regexp.MustCompile(`"([^"]*)"`).FindAllStringSubmatch(tmpl[1], -1) {
-		for _, a := range strings.Fields(row[1]) {
-			declared[a] = true
+	// The .hud rule's areas, and those of a variant of the same grid (the
+	// Traveller screen's .hud[data-traveller]), which adds an area of its own.
+	areaRules := []string{tmpl[1]}
+	for _, v := range regexp.MustCompile(`(?m)^\.hud\[[^\]]*\] \{([^}]*)\}`).FindAllStringSubmatch(css, -1) {
+		if t := regexp.MustCompile(`grid-template-areas:([^;]*);`).FindStringSubmatch(v[1]); t != nil {
+			areaRules = append(areaRules, t[1])
+		}
+	}
+	for _, rule := range areaRules {
+		for _, row := range regexp.MustCompile(`"([^"]*)"`).FindAllStringSubmatch(rule, -1) {
+			for _, a := range strings.Fields(row[1]) {
+				declared[a] = true
+			}
 		}
 	}
 	// class -> area, from every rule whose selector list names that bare class.

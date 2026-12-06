@@ -36,6 +36,28 @@ func tripKind(mode string) string {
 	return "Road Trip"
 }
 
+// travellerScreen says the trip's /driver is the Traveller screen: a flying
+// trip (Kris, 2026-12-06). It leads with today's bookings and drops Navigate
+// and the miles done and left; a road trip's driver screen is unchanged.
+func travellerScreen(mode string) bool { return tripKind(mode) == "Island Trip" }
+
+// screenWord is what the masthead, the breadcrumb and the title call /driver.
+func screenWord(mode string) string {
+	if travellerScreen(mode) {
+		return "Traveller"
+	}
+	return "Driver"
+}
+
+// musicTitle is the music card's visible title, read off the trip's kind: an
+// Island Trip plays Island Vibes, any other trip RoadTracks.
+func musicTitle(mode string) string {
+	if tripKind(mode) == "Island Trip" {
+		return "Island Vibes"
+	}
+	return "RoadTracks"
+}
+
 // startLeaveKm is how far from the start a position must be to say the car has
 // left it. Half a kilometre is past a driveway and a car park, and well inside
 // any fix's honest error on the road.
