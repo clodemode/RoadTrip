@@ -168,7 +168,7 @@ func init() {
 	})
 	registerOp(&changeOp{
 		Name:   "trip.depart",
-		Doc:    "Traveling now (Driving now on a road trip): the departure from the start, stamped at a time or now.",
+		Doc:    "Traveling now: the departure from the start, stamped at a time or now.",
 		Args:   []opArg{argTrip, argAt, argTZ},
 		Writes: true,
 		parse: func(raw []byte) (any, error) {
@@ -429,7 +429,7 @@ func planTripDepart(a *App, c *changeCall) (*changePlan, error) {
 	after.ArrivedAt = utcString(at)
 	p := &changePlan{Before: before, After: shownStop(1, after), Refusals: []string{},
 		fingerprint: a.changeFingerprint(t), touches: []int64{st.ID}, at: at}
-	p.Summary = departWordsFor(t.rv.Ride.Mode).Now + ": depart " + st.Name + " at " + at.In(loadLoc(zone)).Format("15:04 MST")
+	p.Summary = departWordsFor().Now + ": depart " + st.Name + " at " + at.In(loadLoc(zone)).Format("15:04 MST")
 	if st.ArrivedAt != "" {
 		p.Refusals = append(p.Refusals, st.Name+" is already departed, at "+before.Local+": re-stamp it with stop.arrive")
 	}

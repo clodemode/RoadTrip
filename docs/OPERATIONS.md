@@ -264,7 +264,7 @@ by its plan hash (`change_handlers.go`, routes in
 | op | writes | arguments |
 |---|---|---|
 | `trip.read` | no | `trip`: any trip the caller may ride, not only the one the site shows. Its kind (Road Trip or Island Trip), state, days, stops (numbered from 1, the start), bookings, arrivals and post count; a private stop is its published cell, and the private overlay is never in it |
-| `trip.depart` | yes | `trip`, `at`, `tz`: Traveling now on an Island Trip (mode FLY), Driving now on a Road Trip: the start's departure stamped at `at` or now, and the trip opened |
+| `trip.depart` | yes | `trip`, `at`, `tz`: Traveling now (on every trip, a Road Trip included): the start's departure stamped at `at` or now, and the trip opened |
 | `stop.arrive` | yes | `trip`, `stop`, `at`, `tz`, `clear`: stamp, re-stamp or clear one stop's arrival |
 
 `at` is RFC 3339 with an offset, or a local `2006-01-02T15:04` read in `tz`

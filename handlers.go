@@ -105,7 +105,7 @@ func (a *App) funcs() template.FuncMap {
 				CheckIn: driver && open && started,
 				Opened:  c.IsStart && c.ArrivedAt == "" && a.tripOpened(a.store.rideOfLeg(c.LegID))}
 			if r.Opened {
-				r.Depart = a.rideDepartWords(a.store.rideOfLeg(c.LegID))
+				r.Depart = departWordsFor()
 			}
 			return r
 		},
@@ -266,7 +266,7 @@ func (a *App) routes() http.Handler {
 	mux.Handle("POST /driver/trip", a.requireKeeper(a.tripPush))
 	mux.Handle("POST /driver/ride/active", a.requireKeeper(a.rideActivate))
 	mux.Handle("POST /driver/ride/mine", a.requireAuth(a.rideMine)) // the trip this person works on (my_ride.go)
-	// Traveling now (Driving now): the departure stamped at the tap (departure.go).
+	// Traveling now: the departure stamped at the tap (departure.go).
 	mux.Handle("POST /driver/ride/depart", a.requireRide(a.rideDepart))
 	mux.Handle("POST /driver/ride/{slug}/delete", a.requireKeeper(a.rideDelete))
 	mux.Handle("POST /driver/ride/{slug}/visibility", a.requireKeeper(a.rideVisibilitySet))
@@ -2916,7 +2916,7 @@ func (a *App) postCreate(w http.ResponseWriter, r *http.Request) {
 			msg = "Drive started from " + start.Name + " at " + at.In(loadLoc(start.TZ)).Format("3:04 PM MST") + " by the simulated car"
 		} else {
 			a.melt.Event("trip_opened", map[string]any{"vouched_by": startSrc, "km": math.Round(startKm*10) / 10})
-			msg = "Trip opened at " + start.Name + ". The departure is stamped when you leave, or tap " + departWordsFor(rv.Ride.Mode).Now
+			msg = "Trip opened at " + start.Name + ". The departure is stamped when you leave, or tap " + departWordsFor().Now
 		}
 		log.Printf("post %d: trip opened at %s by %s", post.ID, start.Name, startSrc)
 		// A start is finished business: back to the driver screen, which says so.

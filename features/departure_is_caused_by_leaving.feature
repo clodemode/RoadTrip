@@ -3,9 +3,7 @@ Feature: The departure is stamped when the car leaves the start, not when the tr
   the photo's clock, hours before the car moved. Ruled the same day: the
   departure stamps AUTOMATICALLY when the car is a position away from the start,
   and a "Traveling now" button stamps it for a phone that sends no position. A
-  Start post (the packing photo) opens the trip and stamps nothing. The trip
-  here is a Road Trip (mode CAR), so the button reads "Driving now"; an Island
-  Trip's reads "Traveling now" (change_api.feature, Kris 2026-12-06).
+  Start post (the packing photo) opens the trip and stamps nothing.
 
   Background:
     Given kris is signed in
@@ -33,26 +31,26 @@ Feature: The departure is stamped when the car leaves the start, not when the tr
     When kris drops a pin 5 km north of A
     Then A is departed
 
-  Scenario: Until the car leaves, the driver screen says packing and offers Driving now
+  Scenario: Until the car leaves, the driver screen says packing and offers Traveling now
     Given the trip was opened by a Start post
     When kris looks at the driver screen
-    Then the driver screen reads "Packing, not driving yet" and offers "Driving now"
+    Then the driver screen reads "Packing, not traveling yet" and offers "Traveling now"
 
   # todo: todo-roadtrip-stamps-caused-by-the-car-leftovers-sim-car-stamps-at-start-posts-card-lacks-the-finish-ask-ride-start-row-still-says-start-the-drive
   # PR 120 leftover: the Ride page's start row still offered Start the drive
   # while the trip was open. It reads the open state as the driver screen does.
-  Scenario: Until the car leaves, the Ride page's start row says packing and offers Driving now
+  Scenario: Until the car leaves, the Ride page's start row says packing and offers Traveling now
     Given the trip was opened by a Start post
     When kris looks at the Ride page
-    Then the Ride page's start row reads "Packing, not driving yet" and offers "Driving now"
+    Then the Ride page's start row reads "Packing, not traveling yet" and offers "Traveling now"
 
-  Scenario: Driving now stamps the departure for a phone that sends no position
+  Scenario: Traveling now stamps the departure for a phone that sends no position
     Given the trip was opened by a Start post
-    When kris taps Driving now
+    When kris taps Traveling now
     Then A is departed
 
   Scenario: Drive time counts from the departure, not from the Start post
     Given the trip was opened by a Start post
     Then no stop carries an arrival to measure drive time from
-    When kris taps Driving now
+    When kris taps Traveling now
     Then the drive time is measured from A's departure

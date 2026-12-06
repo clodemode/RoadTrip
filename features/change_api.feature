@@ -88,10 +88,11 @@ Feature: A trip change is a named op, planned first and applied by its plan hash
     When kris plans and applies "trip.depart" on "isle-2026-01" at "2026-01-10T06:05:00-06:00"
     Then the audit holds an apply row by "kris" for "trip.depart"
 
-  Scenario: An Island Trip says Traveling now and a CAR trip says Driving now
+  # Kris ruled 2026-12-06: Traveling now on every trip, a Road Trip included.
+  Scenario: An Island Trip and a CAR trip both say Traveling now
     Given kris is signed in to the browser
     And each trip was opened by a Start post and has not left its start
     When kris opens the driver screen on "isle-2026-01"
     Then the driver screen offers "Traveling now" and not "Driving now"
     When kris opens the driver screen on "loop-2027-02"
-    Then the driver screen offers "Driving now" and not "Traveling now"
+    Then the driver screen offers "Traveling now" and not "Driving now"
