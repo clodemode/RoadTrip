@@ -658,6 +658,18 @@ func TestAdminErrorQueryPrintsOnlyFixedSentences(t *testing.T) {
 			}
 		}
 	}
+	// Positive control, and the whole table: every code prints its sentence.
+	if len(adminRefusals) < 10 {
+		t.Fatal("the admin code table is nearly empty; the checks above would pass on nothing")
+	}
+	for _, page := range pages {
+		for code, sentence := range adminRefusals {
+			body := send(t, app, "GET", page+"?error="+url.QueryEscape(code), testToken, "", nil).Body.String()
+			if want := template.HTMLEscapeString(sentence); !strings.Contains(body, want) {
+				t.Errorf("%s?error=%s does not print %q", page, code, want)
+			}
+		}
+	}
 }
 
 // What the app puts in an admin page's redirect is a code: no words, and no
@@ -696,8 +708,8 @@ func TestAdminRedirectsCarryACodeNotWords(t *testing.T) {
 			continue
 		}
 		code := loc.Query().Get("error")
-		if code == "" {
-			t.Errorf("%s: the redirect carries no error code: %q", name, loc.String())
+		if _, ok := adminRefusals[code]; !ok {
+			t.Errorf("%s: the redirect carries %q, not a code from the table", name, code)
 		}
 		if strings.ContainsAny(code, " %+.:") {
 			t.Errorf("%s: the redirect carries words: %q", name, code)
