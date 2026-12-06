@@ -100,7 +100,7 @@ func (a *App) mcpGate(w http.ResponseWriter, r *http.Request) (changeCaller, boo
 	if !mcpAddressAllowed(r.Header.Get("Fly-Client-IP")) {
 		return refuse("client " + t.Label + " called from outside the allowed addresses")
 	}
-	return changeCaller{Kind: callerToken, Name: t.Label, Scope: t.Scope, Ride: t.Ride}, true
+	return tokenCaller(t), true
 }
 
 // rpcMessage is one JSON-RPC request or notification. A notification has no id.

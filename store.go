@@ -551,6 +551,44 @@ CREATE TABLE IF NOT EXISTS change_snapshots (
   after      TEXT NOT NULL DEFAULT '',
   trip_file  TEXT NOT NULL DEFAULT ''
 );
+-- The trip planner (planner.go): priced ideas beside the bookings, and notes.
+-- A price is integer minor units of an ISO 4217 currency, never a float.
+CREATE TABLE IF NOT EXISTS trip_ideas (
+  id           INTEGER PRIMARY KEY,
+  ride_slug    TEXT NOT NULL,
+  kind         TEXT NOT NULL,
+  title        TEXT NOT NULL,
+  place        TEXT NOT NULL DEFAULT '',
+  date         TEXT NOT NULL,
+  end_date     TEXT NOT NULL DEFAULT '',
+  tz           TEXT NOT NULL,
+  start_at     TEXT NOT NULL DEFAULT '',
+  end_at       TEXT NOT NULL DEFAULT '',
+  end_tz       TEXT NOT NULL DEFAULT '',
+  from_code    TEXT NOT NULL DEFAULT '',
+  to_code      TEXT NOT NULL DEFAULT '',
+  amount_minor INTEGER,
+  currency     TEXT NOT NULL DEFAULT '',
+  price_basis  TEXT NOT NULL DEFAULT 'total',
+  people       INTEGER NOT NULL DEFAULT 1,
+  link         TEXT NOT NULL DEFAULT '',
+  provider     TEXT NOT NULL DEFAULT '',
+  notes        TEXT NOT NULL DEFAULT '',
+  status       TEXT NOT NULL DEFAULT 'idea',
+  booking_id   TEXT NOT NULL DEFAULT '',
+  created_by   TEXT NOT NULL DEFAULT '',
+  created_at   TEXT NOT NULL,
+  updated_at   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS trip_ideas_ride ON trip_ideas(ride_slug, date, id);
+CREATE TABLE IF NOT EXISTS trip_notes (
+  id        INTEGER PRIMARY KEY,
+  ride_slug TEXT NOT NULL,
+  at        TEXT NOT NULL,
+  by        TEXT NOT NULL,
+  text      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS trip_notes_ride ON trip_notes(ride_slug, id);
 `
 
 type Store struct{ db *sql.DB }
@@ -2985,6 +3023,8 @@ func (s *Store) DeleteRide(slug string) error {
 		`DELETE FROM plays WHERE ride_slug=?`,
 		`DELETE FROM listen_counts WHERE ride_slug=?`,
 		`DELETE FROM eta_predictions WHERE ride_slug=?`,
+		`DELETE FROM trip_ideas WHERE ride_slug=?`,
+		`DELETE FROM trip_notes WHERE ride_slug=?`,
 		`DELETE FROM rides WHERE slug=?`, // legs, checkpoints, routing points, sights, places cascade
 	} {
 		if _, err := tx.Exec(q, slug); err != nil {

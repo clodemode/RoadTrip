@@ -256,7 +256,7 @@ func initChangeAPIScenarios(t *testing.T, sc *godog.ScenarioContext, w *auditWor
 			if len(op.Args) == 0 || op.Writes == nil {
 				return fmt.Errorf("op %s names no arguments or does not say whether it writes", op.Name)
 			}
-			if wantWrites := op.Name != "trip.read"; *op.Writes != wantWrites {
+			if wantWrites := op.Name != "trip.read" && op.Name != "trip.list"; *op.Writes != wantWrites {
 				return fmt.Errorf("op %s says writes=%v", op.Name, *op.Writes)
 			}
 		}

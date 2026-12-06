@@ -97,7 +97,7 @@ func flightLine(raw json.RawMessage) (json.RawMessage, float64, error) {
 // the start (check in, pick up) and at the end (check out, return).
 var bookingKinds = map[string]string{
 	"flight": "Flight", "transfer": "Transfer", "lodging": "Hotel", "excursion": "Excursion",
-	"rental": "Rental", "dining": "Dining", "other": "Booking",
+	"rental": "Rental", "dining": "Dining", "rail": "Rail", "other": "Booking",
 }
 
 const (
@@ -156,7 +156,7 @@ func parseBookings(raw []byte) ([]Booking, error) {
 		}
 		seen[d.ID] = true
 		if _, ok := bookingKinds[d.Kind]; !ok {
-			return nil, fmt.Errorf("booking %q: kind %q is not one of flight, transfer, lodging, excursion, rental, dining, other", name, d.Kind)
+			return nil, fmt.Errorf("booking %q: kind %q is not one of flight, transfer, lodging, excursion, rental, dining, rail, other", name, d.Kind)
 		}
 		if strings.TrimSpace(d.Title) == "" {
 			return nil, fmt.Errorf("booking %q has no title", name)
