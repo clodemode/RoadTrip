@@ -68,7 +68,9 @@ the API had reported by then, and nothing when it had reported nothing; the
 row's note says so. What a question reads is not in the worst case, because nothing
 bounds it in advance, and a typical question costs a small part of these
 figures. A limit below a mode's worst case refuses every question in that
-mode, and boot logs a warning saying so.
+mode, and boot logs a warning saying so; a limit below a Drive Tracks tap's
+worst case ($0.72 at the default model) refuses every tap, and boot warns of
+that too.
 
 **Rounds, and Drive Tracks.** A question takes at most three requests. Every
 search made in the second is answered with its results and the words that
@@ -79,7 +81,9 @@ The library has a name search and no browse, so when the tap's searches have
 offered no album by then (the names are not in the library, or every match is
 by an artist picked lately), the searching does not end there: once per tap,
 Chester is asked to search again for different well-known artists, and the tap
-may take a fourth request. After that the last-round rule applies as before,
+may take a fourth request. A tap whose searches offered no album and whose
+model then gives up in words, with no search in that turn, is asked the same
+way, inside the same one extra request: a tap is never given a second. After that the last-round rule applies as before,
 and a tap that still found nothing ends in one plain sentence from the site,
 never an error. The row's note says when the extra round was given. A typed
 question never gets it, and neither does a tap whose searches offered any

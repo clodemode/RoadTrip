@@ -87,3 +87,54 @@ Feature: Every Drive Tracks tap ends in one album card, never in words alone
     And no request to the model asked for another search round
     And the question took 3 requests to the model
     And the Chester log does not say one more search round was given
+
+  # todo: todo-roadtrip-drive-tracks-tap-that-gives-up-in-words-after-empty-searches-gets-no-extra-search-round
+  # Kris ruled 2026-12-06: a tap whose searches offered no album and whose model
+  # then gives up in words, with no search in that turn, is asked once to search
+  # again, inside the same one extra request. Never more than one per tap.
+  Scenario: A tap that gives up in words after empty searches is asked to search again, and its album comes back
+    Given the music library holds no name with "nobody" in it
+    And the model will search the library for "nobody one"
+    And the model will then write "Nothing in the library fits this stretch."
+    And the model will search the library for "the beatles"
+    And the model will then show the album "m1" because "Familiar and unhurried for the open road"
+    When the driver taps Drive Tracks
+    Then request 3 to the model was asked in words to search again for different artists, with the searches still open
+    And request 4 to the model was told there are no more searches
+    And the question took 4 requests to the model
+    And exactly one album card came back, for album 42
+    And the card is told to start album 42 "Abbey Road" by "The Beatles"
+    And the Chester log says one more search round was given
+
+  Scenario: A tap that gives up in words again after the search-again ask gets no second extra round
+    Given the music library holds no name with "nobody" in it
+    And the model will search the library for "nobody one"
+    And the model will then write "Nothing in the library fits this stretch."
+    And the model will then write "Still nothing, sorry."
+    When the driver taps Drive Tracks
+    Then request 3 to the model was asked in words to search again for different artists, with the searches still open
+    And only one request to the model asked for another search round
+    And the question took 3 requests to the model
+    And the card is told to start no album
+
+  Scenario: A tap that searches again and still finds nothing stops at the ceiling of four requests
+    Given the music library holds no name with "nobody" in it
+    And the model will search the library for "nobody one"
+    And the model will then write "Nothing in the library fits this stretch."
+    And the model will search the library for "nobody two"
+    And the model will then write "Nothing again."
+    When the driver taps Drive Tracks
+    Then request 3 to the model was asked in words to search again for different artists, with the searches still open
+    And request 4 to the model was told there are no more searches
+    And only one request to the model asked for another search round
+    And the question took 4 requests to the model
+    And the card is told to start no album
+
+  Scenario: Boot warns when the day's limit is below a Drive Tracks tap's worst case
+    Given Chester boots with a day's limit of $0.60
+    Then boot warns that every Drive Tracks tap will be refused, naming $0.72
+    And boot does not warn that every quick question will be refused
+
+  Scenario: Boot gives no Drive Tracks warning when a tap fits the day's limit
+    Given Chester boots with a day's limit of $0.72
+    Then boot does not warn that every Drive Tracks tap will be refused
