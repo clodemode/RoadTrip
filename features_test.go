@@ -76,6 +76,7 @@ func TestFeatures(t *testing.T) {
 				tw := initClientTokenScenarios(t, sc, aw)
 				initBackupCaptureScenarios(t, sc, aw, tw)
 				initChangeAPIScenarios(t, sc, aw, tw)
+				initMCPEndpointScenarios(t, sc, aw, tw)
 				initTimeFlowScenarios(t, sc)
 				initNavigableScenarios(t, sc)
 				initSocialCardScenarios(t, sc)

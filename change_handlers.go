@@ -116,8 +116,20 @@ type changeBody struct {
 	PlanHash string          `json:"plan_hash"`
 }
 
-// changeRequest reads the op, the caller and the body, checks the caller may
-// run the op on its trip, and builds the call. It answers any refusal itself.
+// changeOutcome is what a plan or an apply answers, whoever asked: an HTTP
+// status and its JSON body. The routes write it; /mcp (mcp.go) turns it into a
+// tool result. One write path, two doors.
+type changeOutcome struct {
+	Status int
+	Body   map[string]any
+}
+
+func changeRefusal(status int, msg string) *changeOutcome {
+	return &changeOutcome{Status: status, Body: map[string]any{"error": msg}}
+}
+
+// changeRequest reads the op, the caller and the body of a route, and builds
+// the call. It answers any refusal itself.
 func (a *App) changeRequest(w http.ResponseWriter, r *http.Request, apply bool) (*changeOp, *changeCall, string, bool) {
 	c, ok := a.changeCallerOf(w, r)
 	if !ok {
@@ -126,15 +138,6 @@ func (a *App) changeRequest(w http.ResponseWriter, r *http.Request, apply bool) 
 	op := changeOps[r.PathValue("op")]
 	if op == nil {
 		changeRefuse(w, http.StatusNotFound, "no op "+strconv.Quote(r.PathValue("op"))+": GET "+changeAPIPrefix+"/ops lists them")
-		return nil, nil, "", false
-	}
-	if apply && !op.Writes {
-		changeRefuse(w, http.StatusBadRequest, op.Name+" writes nothing: plan it, there is nothing to apply")
-		return nil, nil, "", false
-	}
-	if op.Writes && c.Scope != tokenScopeChange {
-		log.Printf("refused: %s %s, client %s has scope %s", r.Method, r.URL.Path, c.Name, c.Scope)
-		changeRefuse(w, http.StatusForbidden, "a "+c.Scope+" token plans and applies no op that writes")
 		return nil, nil, "", false
 	}
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxChangeBytes))
@@ -151,50 +154,71 @@ func (a *App) changeRequest(w http.ResponseWriter, r *http.Request, apply bool) 
 			return nil, nil, "", false
 		}
 	}
-	args, err := op.parse(body.Args)
-	if err != nil {
-		changeFail(w, err)
+	mine := func() string { return a.myRide(r) }
+	call, refused := a.changeResolve(c, op, body.Args, apply, mine, r.Method+" "+r.URL.Path)
+	if refused != nil {
+		writeJSON(w, refused.Status, refused.Body)
 		return nil, nil, "", false
+	}
+	return op, call, strings.TrimSpace(body.PlanHash), true
+}
+
+// changeResolve checks caller c may run op (planned, or applied when apply),
+// parses its arguments, settles the trip it lands on and checks the caller may
+// reach it. mine is a signed-in person's own trip. where names the request in
+// a refusal's log line. A refusal is answered, never a call.
+func (a *App) changeResolve(c changeCaller, op *changeOp, rawArgs json.RawMessage, apply bool, mine func() string, where string) (*changeCall, *changeOutcome) {
+	if apply && !op.Writes {
+		return nil, changeRefusal(http.StatusBadRequest, op.Name+" writes nothing: plan it, there is nothing to apply")
+	}
+	if op.Writes && c.Scope != tokenScopeChange {
+		log.Printf("refused: %s, client %s has scope %s", where, c.Name, c.Scope)
+		return nil, changeRefusal(http.StatusForbidden, "a "+c.Scope+" token plans and applies no op that writes")
+	}
+	args, err := op.parse(rawArgs)
+	if err != nil {
+		return nil, changeFailure(err)
 	}
 	slug := strings.TrimSpace(tripOfArgs(args))
 	switch {
 	case c.Kind == callerToken && c.Ride != "" && slug != "" && slug != c.Ride:
-		log.Printf("refused: %s %s, client %s is bound to another trip", r.Method, r.URL.Path, c.Name)
-		changeRefuse(w, http.StatusForbidden, "this token is bound to trip "+c.Ride)
-		return nil, nil, "", false
+		log.Printf("refused: %s, client %s is bound to another trip", where, c.Name)
+		return nil, changeRefusal(http.StatusForbidden, "this token is bound to trip "+c.Ride)
 	case slug == "" && c.Kind == callerToken && c.Ride != "":
 		slug = c.Ride
-	case slug == "" && c.Kind == callerUser:
-		slug = a.myRide(r)
+	case slug == "" && c.Kind == callerUser && mine != nil:
+		slug = mine()
 	case slug == "":
 		slug = a.activeSlug()
 	}
 	if c.Kind == callerUser && !a.changeMayView(c, slug) {
-		log.Printf("refused: %s %s, %s is not assigned to that ride", r.Method, r.URL.Path, c.Name)
-		changeRefuse(w, http.StatusForbidden, "not your ride: an admin has not assigned you to it")
-		return nil, nil, "", false
+		log.Printf("refused: %s, %s is not assigned to that ride", where, c.Name)
+		return nil, changeRefusal(http.StatusForbidden, "not your ride: an admin has not assigned you to it")
 	}
 	if !validSlug(slug) {
-		changeRefuse(w, http.StatusBadRequest, "trip is not a trip slug")
-		return nil, nil, "", false
+		return nil, changeRefusal(http.StatusBadRequest, "trip is not a trip slug")
 	}
 	if _, err := a.store.Ride(slug); err != nil {
-		changeRefuse(w, http.StatusNotFound, "no trip "+strconv.Quote(slug))
-		return nil, nil, "", false
+		return nil, changeRefusal(http.StatusNotFound, "no trip "+strconv.Quote(slug))
 	}
 	canon, _ := json.Marshal(args)
-	return op, &changeCall{Caller: c, Ride: slug, Args: args, Canon: canon}, strings.TrimSpace(body.PlanHash), true
+	return &changeCall{Caller: c, Ride: slug, Args: args, Canon: canon}, nil
 }
 
-// changeFail answers an op's error: its own status, or a 500.
-func changeFail(w http.ResponseWriter, err error) {
+// changeFailure answers an op's error: its own status, or a 500.
+func changeFailure(err error) *changeOutcome {
 	var oe *opError
 	if errors.As(err, &oe) {
-		changeRefuse(w, oe.Status, oe.Msg)
-		return
+		return changeRefusal(oe.Status, oe.Msg)
 	}
 	log.Printf("change api: %v", err)
-	changeRefuse(w, http.StatusInternalServerError, "the op failed")
+	return changeRefusal(http.StatusInternalServerError, "the op failed")
+}
+
+// changeFail writes an op's error to a route.
+func changeFail(w http.ResponseWriter, err error) {
+	o := changeFailure(err)
+	writeJSON(w, o.Status, o.Body)
 }
 
 func (a *App) changePlanRoute(w http.ResponseWriter, r *http.Request) {
@@ -202,10 +226,15 @@ func (a *App) changePlanRoute(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	o := a.changePlan(op, call)
+	writeJSON(w, o.Status, o.Body)
+}
+
+// changePlan plans op for call and keeps its audit row. It writes nothing else.
+func (a *App) changePlan(op *changeOp, call *changeCall) changeOutcome {
 	p, err := op.plan(a, call)
 	if err != nil {
-		changeFail(w, err)
-		return
+		return *changeFailure(err)
 	}
 	hash := planHash(op.Name, call.Canon, p.fingerprint)
 	outcome := "planned"
@@ -214,25 +243,31 @@ func (a *App) changePlanRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	id, _ := a.store.changeAuditAdd(changeAuditRow{Caller: call.Caller.Name, CallerKind: call.Caller.Kind, Op: op.Name,
 		Phase: "plan", Ride: call.Ride, Args: auditArgs(op, call.Canon), PlanHash: hash, Outcome: outcome, Summary: p.Summary})
-	writeJSON(w, http.StatusOK, map[string]any{"op": op.Name, "trip": call.Ride, "writes": op.Writes, "plan_hash": hash,
-		"summary": p.Summary, "before": p.Before, "after": p.After, "refusals": p.Refusals, "audit_id": id})
+	return changeOutcome{Status: http.StatusOK, Body: map[string]any{"op": op.Name, "trip": call.Ride, "writes": op.Writes,
+		"plan_hash": hash, "summary": p.Summary, "before": p.Before, "after": p.After, "refusals": p.Refusals, "audit_id": id}}
 }
 
 func (a *App) changeApplyRoute(w http.ResponseWriter, r *http.Request) {
-	a.changeMu.Lock()
-	defer a.changeMu.Unlock()
 	op, call, given, ok := a.changeRequest(w, r, true)
 	if !ok {
 		return
 	}
+	o := a.changeApply(op, call, given)
+	writeJSON(w, o.Status, o.Body)
+}
+
+// changeApply applies op for call when given is the hash of a plan made now:
+// it plans again, refuses a stale or refused plan, keeps a snapshot, writes,
+// and keeps the audit row. Applies run one at a time.
+func (a *App) changeApply(op *changeOp, call *changeCall, given string) changeOutcome {
 	if given == "" {
-		changeRefuse(w, http.StatusBadRequest, "plan_hash is required: plan the op first and apply it with the hash the plan answered")
-		return
+		return *changeRefusal(http.StatusBadRequest, "plan_hash is required: plan the op first and apply it with the hash the plan answered")
 	}
+	a.changeMu.Lock()
+	defer a.changeMu.Unlock()
 	p, err := op.plan(a, call)
 	if err != nil {
-		changeFail(w, err)
-		return
+		return *changeFailure(err)
 	}
 	hash := planHash(op.Name, call.Canon, p.fingerprint)
 	row := changeAuditRow{Caller: call.Caller.Name, CallerKind: call.Caller.Kind, Op: op.Name, Phase: "apply", Ride: call.Ride,
@@ -240,36 +275,32 @@ func (a *App) changeApplyRoute(w http.ResponseWriter, r *http.Request) {
 	if hash != given {
 		row.Outcome = "stale"
 		_, _ = a.store.changeAuditAdd(row)
-		changeRefuse(w, http.StatusConflict, "stale: plan again. The trip changed since that plan, or the arguments differ from it")
-		return
+		return *changeRefusal(http.StatusConflict, "stale: plan again. The trip changed since that plan, or the arguments differ from it")
 	}
 	if len(p.Refusals) > 0 {
 		row.Outcome = "refused: " + strings.Join(p.Refusals, "; ")
 		_, _ = a.store.changeAuditAdd(row)
-		writeJSON(w, http.StatusConflict, map[string]any{"error": "refused: the plan says why", "refusals": p.Refusals})
-		return
+		return changeOutcome{Status: http.StatusConflict, Body: map[string]any{"error": "refused: the plan says why", "refusals": p.Refusals}}
 	}
 	snap, err := a.changeSnapshot(op, call, hash, p.touches)
 	if err != nil {
 		log.Printf("change api: snapshot of %s on %s: %v", op.Name, call.Ride, err)
-		changeRefuse(w, http.StatusInternalServerError, "could not keep a snapshot, so nothing was written")
-		return
+		return *changeRefusal(http.StatusInternalServerError, "could not keep a snapshot, so nothing was written")
 	}
 	row.SnapshotID = &snap
 	if err := op.apply(a, call, p); err != nil {
 		row.Outcome = "failed"
 		_, _ = a.store.changeAuditAdd(row)
 		log.Printf("change api: apply %s on %s: %v", op.Name, call.Ride, err)
-		changeRefuse(w, http.StatusInternalServerError, "the apply failed; snapshot "+strconv.FormatInt(snap, 10)+" holds what was there")
-		return
+		return *changeRefusal(http.StatusInternalServerError, "the apply failed; snapshot "+strconv.FormatInt(snap, 10)+" holds what was there")
 	}
 	after, _ := a.changeRows(call.Ride, p.touches)
 	_ = a.store.changeSnapshotAfter(snap, after)
 	row.Outcome = "applied"
 	id, _ := a.store.changeAuditAdd(row)
 	log.Printf("change api: %s applied %s on %s (audit %d, snapshot %d)", call.Caller.Name, op.Name, call.Ride, id, snap)
-	writeJSON(w, http.StatusOK, map[string]any{"status": "applied", "op": op.Name, "trip": call.Ride, "summary": p.Summary,
-		"after": p.After, "audit_id": id, "snapshot_id": snap})
+	return changeOutcome{Status: http.StatusOK, Body: map[string]any{"status": "applied", "op": op.Name, "trip": call.Ride,
+		"summary": p.Summary, "after": p.After, "audit_id": id, "snapshot_id": snap}}
 }
 
 // auditArgs is the arguments as the audit keeps them: a private argument is
@@ -460,21 +491,27 @@ func (a *App) changeAuditList(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	o := a.changeAuditFor(c, "")
+	writeJSON(w, o.Status, o.Body)
+}
+
+// changeAuditFor is every audit row caller c may see, newest first, on trip
+// when trip is not "".
+func (a *App) changeAuditFor(c changeCaller, trip string) changeOutcome {
 	rows, err := a.store.changeAudit()
 	if err != nil {
-		changeRefuse(w, http.StatusInternalServerError, "could not read the audit")
-		return
+		return *changeRefusal(http.StatusInternalServerError, "could not read the audit")
 	}
 	out := []changeAuditRow{}
 	for _, row := range rows {
-		if a.changeMayView(c, row.Ride) {
+		if a.changeMayView(c, row.Ride) && (trip == "" || row.Ride == trip) {
 			out = append(out, row)
 		}
 		if len(out) == changeAuditLimit {
 			break
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"audit": out})
+	return changeOutcome{Status: http.StatusOK, Body: map[string]any{"audit": out}}
 }
 
 func (a *App) changeAuditOne(w http.ResponseWriter, r *http.Request) {
@@ -487,10 +524,15 @@ func (a *App) changeAuditOne(w http.ResponseWriter, r *http.Request) {
 		changeRefuse(w, http.StatusNotFound, "no such audit row")
 		return
 	}
+	o := a.changeAuditRowFor(c, id)
+	writeJSON(w, o.Status, o.Body)
+}
+
+// changeAuditRowFor is audit row id with its snapshot, when caller c may see it.
+func (a *App) changeAuditRowFor(c changeCaller, id int64) changeOutcome {
 	row, err := a.store.changeAuditRow(id)
 	if err != nil || !a.changeMayView(c, row.Ride) {
-		changeRefuse(w, http.StatusNotFound, "no such audit row")
-		return
+		return *changeRefusal(http.StatusNotFound, "no such audit row")
 	}
 	out := map[string]any{"audit": row}
 	if row.SnapshotID != nil {
@@ -500,5 +542,5 @@ func (a *App) changeAuditOne(w http.ResponseWriter, r *http.Request) {
 			out["snapshot_error"] = fmt.Sprintf("snapshot %d could not be read", *row.SnapshotID)
 		}
 	}
-	writeJSON(w, http.StatusOK, out)
+	return changeOutcome{Status: http.StatusOK, Body: out}
 }
