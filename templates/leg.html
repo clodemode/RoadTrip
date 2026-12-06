@@ -27,7 +27,7 @@
   <h2>Checkpoints</h2>
   <ol class="cp-list">
   {{range .Leg.Checkpoints}}
-    {{template "stop_row" (row . $.Leg.Ord $.Driver $.ChesterOn $.NextID true $.NavLegID $.DriveStarted $.NavAddr)}}
+    {{template "stop_row" (row . $.Leg.Ord $.Driver $.ChesterOn $.NextID true $.NavLegID $.DriveStarted $.NavAddr $.Authed)}}
   {{end}}
   </ol>
 </section>

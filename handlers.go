@@ -98,12 +98,13 @@ func (a *App) funcs() template.FuncMap {
 			}
 			return c
 		},
-		"row": func(c Checkpoint, legOrd int, driver, chesterOn bool, nextID int64, showTZ bool, navLegID int64, started bool, addr map[int]string) stopRow {
+		"row": func(c Checkpoint, legOrd int, driver, chesterOn bool, nextID int64, showTZ bool, navLegID int64, started bool, addr map[int]string, authed bool) stopRow {
 			open := !c.IsStart && c.ArrivedAt == "" && c.SkippedAt == ""
 			r := stopRow{Checkpoint: c, LegOrd: legOrd, Driver: driver, ChesterOn: chesterOn, Next: c.ID == nextID, ShowTZ: showTZ, Addr: addr,
-				Nav:     driver && open && (c.ID == nextID || c.LegID == navLegID),
-				CheckIn: driver && open && started,
-				Opened:  c.IsStart && c.ArrivedAt == "" && a.tripOpened(a.store.rideOfLeg(c.LegID))}
+				HideTime: hideClock(c, authed),
+				Nav:      driver && open && (c.ID == nextID || c.LegID == navLegID),
+				CheckIn:  driver && open && started,
+				Opened:   c.IsStart && c.ArrivedAt == "" && a.tripOpened(a.store.rideOfLeg(c.LegID))}
 			if r.Opened {
 				r.Depart = departWordsFor()
 			}
@@ -271,6 +272,9 @@ func (a *App) routes() http.Handler {
 	mux.Handle("POST /driver/ride/depart", a.requireRide(a.rideDepart))
 	mux.Handle("POST /driver/ride/{slug}/delete", a.requireKeeper(a.rideDelete))
 	mux.Handle("POST /driver/ride/{slug}/visibility", a.requireKeeper(a.rideVisibilitySet))
+	// What a visitor is told of the car's position: live (the default),
+	// coarse or delayed by N hours (visitor_position.go).
+	mux.Handle("POST /driver/ride/{slug}/visitor-position", a.requireKeeper(a.rideVisitorPositionSet))
 	mux.Handle("GET /driver/rides.json", a.requireKeeper(a.ridesJSON))
 	mux.Handle("POST /driver/plan", a.requireRide(a.planSave))
 	mux.Handle("POST /driver/routing", a.requireRide(a.routingAdd))
@@ -1296,26 +1300,32 @@ func (a *App) ridePage(w http.ResponseWriter, r *http.Request, ask *listenAsk) {
 		pageLeg, navLegID = dl.Slug, dl.ID
 	}
 	bars := a.hoursBars(rv.Ride.Slug, rv.Legs, allIndexes(len(rv.Legs)), len(rv.Legs) > 1)
+	// What this viewer may see of the car's trail and of clock times at a
+	// private place: everything when signed in, the ride's visitor setting
+	// otherwise (visitor_position.go).
+	authed := a.auth.IsAuthed(r)
+	vp := a.visitorPosFor(r, rv.Ride.Slug)
+	seen := a.visitorTrail(r, rv.Ride.Slug, posts)
 	data := map[string]any{
 		"Title": "", "Ride": rv.Ride, "Legs": rv.Legs, "Posts": posts,
 		"Day": di, "PageLeg": pageLeg, "Multi": len(rv.Legs) > 1,
 		"NextID": nextOpenID(rv.Legs), "DriveStarted": driveStarted(rv.Legs),
 		"DriveOpened": !driveStarted(rv.Legs) && a.tripOpened(rv.Ride.Slug),
 		"NavLegID":    navLegID, "NavAddr": a.navAddresses(r),
-		"Map": withHours(buildMap(rv.Legs, posts, legTracks(rv.Legs, a.withTrail(rv.Ride.Slug, posts)), plannedStarts(rv.Legs, a.withTrail(rv.Ride.Slug, posts))), bars)}
+		"Map": hideMapClocks(withHours(buildMap(rv.Legs, posts, legTracks(rv.Legs, seen), plannedStarts(rv.Legs, seen)), bars), authed)}
 	a.lookingAt(r, data, viewed)
 	// The waypoints: listed between the stops and drawn on the map. Anyone
 	// but the trip-keeper is shown none at or beside a private place.
 	// The trip-keeper's own page also reads the driver screen's private points.
 	keeper := a.isDriver(r) && viewed == a.myRide(r)
-	wayTrail := a.withTrail(rv.Ride.Slug, posts)
+	wayTrail := seen
 	if keeper {
 		wayTrail = a.withDriverTrail(rv.Ride.Slug, posts)
 	}
 	ways := rideWaypoints(rv.Legs, wayTrail, routingShown(rv.Legs, keeper), keeper)
 	data["WaysAfter"] = waypointsAfter(ways)
 	if m, ok := data["Map"].(mapJS); ok {
-		m.Pins = a.mapPins(rv.Ride.Slug, nil)
+		m.Pins = a.mapPins(rv.Ride.Slug, nil, vp)
 		m.Waypoints = ways
 		data["Map"] = m
 	}
@@ -1335,9 +1345,9 @@ func (a *App) ridePage(w http.ResponseWriter, r *http.Request, ask *listenAsk) {
 			data["DayEnd"] = de
 		}
 	}
-	np := a.nowPlayingFor(rv.Ride.Slug, time.Now()) // nil: no plays, no card
+	np := a.nowPlayingFor(rv.Ride.Slug, time.Now(), vp) // nil: no plays, no card
 	data["NowPlaying"] = np
-	data["Latest"] = a.latestFor(rv, posts, time.Now()) // nil: nothing yet, no strip
+	data["Latest"] = a.latestFor(rv, posts, time.Now(), authed) // nil: nothing yet, no strip
 	data["ListenLine"] = a.listenLine(rv.Ride.Slug)
 	if !a.listenCard(w, r, data, np, rv.Ride.Slug, rv.Ride.Name, ask) {
 		return
@@ -1387,6 +1397,8 @@ func (a *App) legPage(w http.ResponseWriter, r *http.Request) {
 	if dl := defaultLeg(rv.Legs, di); dl != nil {
 		navLegID = dl.ID
 	}
+	// The trail as this viewer may see it (visitor_position.go).
+	seen := a.visitorTrail(r, rv.Ride.Slug, posts)
 	legDesc := "Day " + strconv.Itoa(legIndex(rv.Legs, leg)+1) + " of " + rv.Ride.Name + ": " + leg.Name
 	if leg.EstMiles > 0 {
 		legDesc += ", about " + thousands(int(math.Round(leg.EstMiles))) + " miles"
@@ -1402,11 +1414,11 @@ func (a *App) legPage(w http.ResponseWriter, r *http.Request) {
 		"NavLegID": navLegID, "NavAddr": a.navAddresses(r), "DriveStarted": driveStarted(rv.Legs),
 		// The tracks are computed over the whole ride so this leg's own track
 		// still begins where the day before it ended.
-		"Map":     withHours(buildMap([]Leg{*leg}, posts, legTracks(rv.Legs, a.withTrail(rv.Ride.Slug, posts)), plannedStarts(rv.Legs, a.withTrail(rv.Ride.Slug, posts))), bars),
+		"Map":     hideMapClocks(withHours(buildMap([]Leg{*leg}, posts, legTracks(rv.Legs, seen), plannedStarts(rv.Legs, seen)), bars), a.auth.IsAuthed(r)),
 		"PageLeg": leg.Slug}
 	a.lookingAt(r, data, viewed)
 	if m, ok := data["Map"].(mapJS); ok {
-		m.Pins = a.mapPins(rv.Ride.Slug, []Leg{*leg})
+		m.Pins = a.mapPins(rv.Ride.Slug, []Leg{*leg}, a.visitorPosFor(r, rv.Ride.Slug))
 		data["Map"] = m
 	}
 	a.render(w, r, "leg.html", data)
@@ -1428,6 +1440,9 @@ type stopRow struct {
 	ShowTZ    bool
 	Nav       bool
 	CheckIn   bool
+	// HideTime: a visitor at a fuzzed checkpoint is told Left or Arrived and
+	// no clock time (visitor_position.go, hideClock).
+	HideTime bool
 	// Opened: the start row of a trip opened by a Start post that the car has
 	// not yet left. The row reads the open state, as the driver screen does.
 	Opened bool

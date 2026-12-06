@@ -157,6 +157,16 @@ func initTimeFlowScenarios(t *testing.T, sc *godog.ScenarioContext) {
 		}
 		return nil
 	})
+	sc.Step(`^the point tile names "([^"]*)" with no time$`, func(place string) error {
+		tile, err := w.tile("point")
+		if err != nil {
+			return err
+		}
+		if !strings.Contains(tile, ">"+place+"<") || strings.Contains(tile, "<time") {
+			return fmt.Errorf("the point tile is %s", tile)
+		}
+		return nil
+	})
 	sc.Step(`^the song tile reads "([^"]*)" and names "([^"]*)" by "([^"]*)"$`, func(label, title, artist string) error {
 		tile, err := w.tile("song")
 		if err != nil {

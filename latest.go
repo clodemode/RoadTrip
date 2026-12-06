@@ -50,19 +50,26 @@ WHERE ride_slug = ? ORDER BY started_at DESC, id DESC LIMIT 1`, ride)
 // latestPoint is the newest of the stamped arrivals and the pinned posts. An
 // arrival names its stop; a post names the stop it was made at, or says it was
 // on the road. A hidden or unpinned post says nothing about where the car is.
-func latestPoint(legs []Leg, posts []Post) *latestTile {
+//
+// authed is false for a visitor, who is told no clock time at a fuzzed
+// checkpoint (visitor_position.go, hideClock): the tile names the place only.
+func latestPoint(legs []Leg, posts []Post, authed bool) *latestTile {
 	var best *latestTile
 	var bestAt time.Time
-	take := func(at, tz, name, href string) {
+	take := func(at, tz, name, href string, hideTime bool) {
 		t, ok := parseUTC(at)
 		if !ok || (best != nil && !t.After(bestAt)) {
 			return
 		}
-		best, bestAt = &latestTile{Label: "Latest point", Name: name, Sub: localFmt(at, tz, fmtLocal), Href: href}, t
+		sub := localFmt(at, tz, fmtLocal)
+		if hideTime {
+			sub = ""
+		}
+		best, bestAt = &latestTile{Label: "Latest point", Name: name, Sub: sub, Href: href}, t
 	}
 	for _, c := range rideCheckpoints(legs) {
 		if c.ArrivedAt != "" {
-			take(c.ArrivedAt, c.TZ, c.Name, "#cp-"+strconv.FormatInt(c.ID, 10))
+			take(c.ArrivedAt, c.TZ, c.Name, "#cp-"+strconv.FormatInt(c.ID, 10), hideClock(c, authed))
 		}
 	}
 	for _, p := range posts {
@@ -73,15 +80,15 @@ func latestPoint(legs []Leg, posts []Post) *latestTile {
 		if name == "" {
 			name = "On the road"
 		}
-		take(p.OccurredAt, p.TZ, name, "#post-"+strconv.FormatInt(p.ID, 10))
+		take(p.OccurredAt, p.TZ, name, "#post-"+strconv.FormatInt(p.ID, 10), false)
 	}
 	return best
 }
 
 // latestFor builds the strip for the Ride page from posts in the order the
 // page lists them (oldest first). nil means there is nothing to show.
-func (a *App) latestFor(rv *rideView, posts []Post, now time.Time) *latestView {
-	v := &latestView{Point: latestPoint(rv.Legs, posts)}
+func (a *App) latestFor(rv *rideView, posts []Post, now time.Time, authed bool) *latestView {
+	v := &latestView{Point: latestPoint(rv.Legs, posts, authed)}
 	if pl, err := a.store.LatestPlay(rv.Ride.Slug); err == nil && pl != nil {
 		label := "Last played"
 		if at, ok := parseUTC(pl.StartedAt); ok && !rideFinished(rv.Legs) && now.Sub(at) < nowPlayingFresh && now.Sub(at) > -time.Minute {

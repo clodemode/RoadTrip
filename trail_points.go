@@ -2,6 +2,7 @@ package main
 
 import (
 	"database/sql"
+	"net/http"
 	"time"
 )
 
@@ -148,16 +149,24 @@ func (s *Store) LastTrailPoint(rideSlug, source string) (*TrailPoint, error) {
 // are for driven() alone; the map's pins and every list still read the real
 // posts. The driver screen's own points are not among them (withDriverTrail).
 func (a *App) withTrail(rideSlug string, posts []Post) []Post {
-	return a.trailPosts(rideSlug, posts, false)
+	return a.trailPosts(rideSlug, posts, false, visitorPos{Mode: visitorPosLive}, time.Now())
+}
+
+// visitorTrail is withTrail as this request may see it: live for anyone signed
+// in, and for a visitor through the ride's visitor position setting
+// (visitor_position.go), so a delayed or coarsened ride draws its public
+// driven line from delayed or coarsened points.
+func (a *App) visitorTrail(r *http.Request, rideSlug string, posts []Post) []Post {
+	return a.trailPosts(rideSlug, posts, false, a.visitorPosFor(r, rideSlug), time.Now())
 }
 
 // withDriverTrail is withTrail plus the driver screen's private points: for
 // the trip-keeper's passed routing points only, never for a visitor's page.
 func (a *App) withDriverTrail(rideSlug string, posts []Post) []Post {
-	return a.trailPosts(rideSlug, posts, true)
+	return a.trailPosts(rideSlug, posts, true, visitorPos{Mode: visitorPosLive}, time.Now())
 }
 
-func (a *App) trailPosts(rideSlug string, posts []Post, private bool) []Post {
+func (a *App) trailPosts(rideSlug string, posts []Post, private bool, vp visitorPos, now time.Time) []Post {
 	pts, err := a.store.TrailPoints(rideSlug)
 	if err != nil || len(pts) == 0 {
 		return posts
@@ -167,7 +176,10 @@ func (a *App) trailPosts(rideSlug string, posts []Post, private bool) []Post {
 		if t.Source == trailSourceHUD && !private {
 			continue
 		}
-		la, ln := t.Lat, t.Lng
+		la, ln, ok := vp.point(t.Lat, t.Lng, t.OccurredAt, now)
+		if !ok {
+			continue
+		}
 		out = append(out, Post{LegID: t.LegID, OccurredAt: t.OccurredAt, TZ: t.TZ, PinLat: &la, PinLng: &ln, PinSource: "trail_" + t.Source})
 	}
 	return out

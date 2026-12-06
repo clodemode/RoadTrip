@@ -81,8 +81,11 @@ func (a *App) myPins(rideSlug string) []pinRow {
 }
 
 // mapPins is a ride's dropped pins for the map, those on legs when legs is
-// given (a leg page), oldest first. A store error draws no pins.
-func (a *App) mapPins(rideSlug string, legs []Leg) []pinJS {
+// given (a leg page), oldest first. A store error draws no pins. vp is the
+// viewer's visitor position setting: a delayed pin is not drawn yet, a
+// coarsened one is drawn at two decimals.
+func (a *App) mapPins(rideSlug string, legs []Leg, vp visitorPos) []pinJS {
+	now := time.Now()
 	tps, err := a.store.TrailPoints(rideSlug)
 	if err != nil {
 		return []pinJS{}
@@ -96,7 +99,11 @@ func (a *App) mapPins(rideSlug string, legs []Leg) []pinJS {
 		if tp.Source != trailSourcePin || (len(on) > 0 && !on[tp.LegID]) {
 			continue
 		}
-		out = append(out, pinJS{Lat: tp.Lat, Lng: tp.Lng, When: localFmt(tp.OccurredAt, tp.TZ, fmtClock)})
+		la, ln, ok := vp.point(tp.Lat, tp.Lng, tp.OccurredAt, now)
+		if !ok {
+			continue
+		}
+		out = append(out, pinJS{Lat: la, Lng: ln, When: localFmt(tp.OccurredAt, tp.TZ, fmtClock)})
 	}
 	return out
 }

@@ -102,7 +102,7 @@
         <span class="cp-label muted">{{.Label}}{{if .ShowTZ}} &middot; {{.TZ}}{{end}}{{if eq .Precision "fuzzed"}} &middot; approximate{{end}}</span>
       </span>
       <span class="cp-time">
-        {{if .ArrivedAt}}<span class="arrived-at">{{if .IsStart}}Left{{else}}Arrived{{end}} {{local .ArrivedAt .TZ}}</span>
+        {{if .ArrivedAt}}<span class="arrived-at">{{if .IsStart}}Left{{else}}Arrived{{end}}{{if not .HideTime}} {{local .ArrivedAt .TZ}}{{end}}</span>
         {{else if .SkippedAt}}<span class="skipped-at muted">{{if eq .SkipReason "rerouted"}}Rerouted around{{else}}Missed{{end}}</span>
         {{else if .IsStart}}<span class="muted">{{if .Driver}}Leaving from here{{else}}Where the drive leaves from{{end}}</span>
         {{else if .PlannedArrive}}<span class="muted">Plan: arrive {{clock .PlannedArrive .TZ}}</span>
