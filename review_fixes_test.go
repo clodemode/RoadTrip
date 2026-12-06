@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"html/template"
 	"io/fs"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -621,5 +622,85 @@ func TestPlanSaveAnswersInPlace(t *testing.T) {
 	if w := postForm(t, app, "/driver/plan", url.Values{"opt-finish": {"stopover"}}); w.Code != http.StatusConflict ||
 		!strings.Contains(w.Body.String(), "checkpoint 5 is arrived") {
 		t.Errorf("curl's refusal: status %d: %s", w.Code, w.Body.String())
+	}
+}
+
+// --- 4b. the signed-in admin pages print a fixed sentence or nothing -----------------
+
+// adminPagesForErrorQuery are the three signed-in pages that take ?error=:
+// the post form, the lodging form and one post's edit page.
+func adminPagesForErrorQuery(t *testing.T, app *App) []string {
+	t.Helper()
+	req := httptest.NewRequest("GET", "/", nil)
+	req.Header.Set("Authorization", "Bearer "+testToken)
+	rv, err := app.loadMyRide(req)
+	if err != nil || len(rv.Legs) == 0 {
+		t.Fatalf("the active ride: %v", err)
+	}
+	p := mustCreate(t, app, &Post{LegID: rv.Legs[0].ID, Kind: "note", TZ: rv.Legs[0].TZ, Title: "x"})
+	return []string{"/driver/post", "/driver/lodging", "/driver/post/" + strconv.FormatInt(p.ID, 10) + "/edit"}
+}
+
+func TestAdminErrorQueryPrintsOnlyFixedSentences(t *testing.T) {
+	app := activeTripApp(t)
+	pages := adminPagesForErrorQuery(t, app)
+	free := []string{"Free cake at example.test", "<script>alert(1)</script>", "empty zzqx-more", "EMPTY"}
+	for _, page := range pages {
+		if rec := send(t, app, "GET", page, testToken, "", nil); rec.Code != http.StatusOK {
+			t.Fatalf("%s: status %d; the checks below would pass on nothing", page, rec.Code)
+		}
+		for _, text := range free {
+			body := send(t, app, "GET", page+"?error="+url.QueryEscape(text), testToken, "", nil).Body.String()
+			for _, leak := range []string{"Free cake", "example.test", "alert(1)", "zzqx-more", "EMPTY"} {
+				if strings.Contains(body, leak) {
+					t.Errorf("%s?error=%q prints %q", page, text, leak)
+				}
+			}
+		}
+	}
+}
+
+// What the app puts in an admin page's redirect is a code: no words, and no
+// request detail, in the address.
+func TestAdminRedirectsCarryACodeNotWords(t *testing.T) {
+	app := activeTripApp(t)
+	pages := adminPagesForErrorQuery(t, app)
+	edit := pages[2]
+
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	_ = mw.WriteField("title", "")
+	_ = mw.Close()
+	req := httptest.NewRequest("POST", "/driver/post", &buf)
+	req.Header.Set("Authorization", "Bearer "+testToken)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.Header.Set("Accept", "text/html")
+	empty := httptest.NewRecorder()
+	app.routes().ServeHTTP(empty, req)
+
+	if err := os.WriteFile(filepath.Join(app.dataDir, privateFile), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lodging := browserPost(t, app, "/driver/lodging", url.Values{})
+
+	kind := browserPost(t, app, edit, url.Values{"kind": {"banana"}, "title": {"x"}})
+
+	for name, rec := range map[string]*httptest.ResponseRecorder{
+		"/driver/post (nothing said)":             empty,
+		"/driver/lodging (an unreadable overlay)": lodging,
+		edit + " (a kind the site does not have)": kind,
+	} {
+		loc, err := url.Parse(rec.Header().Get("Location"))
+		if rec.Code != http.StatusSeeOther || err != nil {
+			t.Errorf("%s: status %d, Location %q", name, rec.Code, rec.Header().Get("Location"))
+			continue
+		}
+		code := loc.Query().Get("error")
+		if code == "" {
+			t.Errorf("%s: the redirect carries no error code: %q", name, loc.String())
+		}
+		if strings.ContainsAny(code, " %+.:") {
+			t.Errorf("%s: the redirect carries words: %q", name, code)
+		}
 	}
 }
