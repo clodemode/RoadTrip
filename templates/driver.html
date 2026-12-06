@@ -138,6 +138,13 @@
     </ul>
   </section>{{end}}
 
+  {{with .Pins}}<section class="my-trips drop-pins" aria-label="Dropped pins">
+    <h2 class="hud-k">Dropped pins</h2>
+    <ul class="my-trip-list">{{range .}}
+      <li class="my-trip"><span class="hud-s">Pin at {{.When}}</span> <form method="post" action="/driver/pin/{{.ID}}/delete" class="my-trip-pick"><button class="btn btn-sm btn-outline-danger">Delete pin</button></form></li>{{end}}
+    </ul>
+  </section>{{end}}
+
   <nav class="hud-tools hud-right" aria-label="Driver tools, right">
     <a class="hud-tool" href="/plan"><span class="hud-ico" aria-hidden="true">&#128506;</span>Plan</a>
     {{if .Driver}}<a class="hud-tool" href="/driver/today"><span class="hud-ico" aria-hidden="true">&#128339;</span>Today</a>{{end}}

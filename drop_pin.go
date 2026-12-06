@@ -37,6 +37,49 @@ func (a *App) dropPin(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"status": "dropped"})
 }
 
+// pinDelete is POST /driver/pin/{id}/delete: a pin dropped by mistake comes
+// off the sender's own trip (myRide). A pin on any other trip answers exactly
+// as no such pin does. Row: todo-roadtrip-a-dropped-pin-trail-point-has-no-delete-route.
+func (a *App) pinDelete(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		http.NotFound(w, r)
+		return
+	}
+	gone, err := a.store.DeletePin(a.myRide(r), id)
+	if err != nil {
+		http.Error(w, "could not delete the pin", http.StatusInternalServerError)
+		return
+	}
+	if !gone {
+		http.NotFound(w, r)
+		return
+	}
+	http.Redirect(w, r, backTo(r, "/driver"), http.StatusSeeOther)
+}
+
+// pinRow is one dropped pin as the driver screen lists it, to delete it.
+type pinRow struct {
+	ID   int64
+	When string
+}
+
+// myPins is a ride's dropped pins for the driver screen, newest first. A
+// store error lists none.
+func (a *App) myPins(rideSlug string) []pinRow {
+	tps, err := a.store.TrailPoints(rideSlug)
+	if err != nil {
+		return nil
+	}
+	var out []pinRow
+	for i := len(tps) - 1; i >= 0; i-- {
+		if tp := tps[i]; tp.Source == trailSourcePin {
+			out = append(out, pinRow{ID: tp.ID, When: localFmt(tp.OccurredAt, tp.TZ, fmtClock)})
+		}
+	}
+	return out
+}
+
 // mapPins is a ride's dropped pins for the map, those on legs when legs is
 // given (a leg page), oldest first. A store error draws no pins.
 func (a *App) mapPins(rideSlug string, legs []Leg) []pinJS {

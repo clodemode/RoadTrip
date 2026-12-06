@@ -108,6 +108,18 @@ WHERE ride_slug = ? ORDER BY started_at DESC, id DESC LIMIT ?`, ride, limit)
 	return out, rows.Err()
 }
 
+// PlayByPub is one play of one ride by its opaque public name, read the way
+// Plays reads a row (no user, no album number).
+func (s *Store) PlayByPub(ride, pub string) (Play, bool) {
+	var p Play
+	if pub == "" {
+		return p, false
+	}
+	err := s.db.QueryRow(`SELECT id, pub_id, album, artist, year, title, started_at, tz, note, lat, lng FROM plays
+WHERE ride_slug = ? AND pub_id = ?`, ride, pub).Scan(&p.ID, &p.PubID, &p.Album, &p.Artist, &p.Year, &p.Title, &p.StartedAt, &p.TZ, &p.Note, &p.Lat, &p.Lng)
+	return p, err == nil
+}
+
 // tracksDocOf is the pure shaping: the newest play is `now` while it is fresh,
 // else it is `last`.
 func tracksDocOf(plays []Play, now time.Time) *tracksDoc {
