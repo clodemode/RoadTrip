@@ -256,7 +256,7 @@ func (a *App) savePhoto(r io.Reader, loc *time.Location) (*Photo, error) {
 		return nil, err
 	}
 	if size > maxUploadBytes {
-		return nil, fmt.Errorf("photo is larger than %d MB", maxUploadBytes>>20)
+		return nil, &photoRefusal{adminErrTooLarge, fmt.Sprintf("photo is larger than %d MB", maxUploadBytes>>20)}
 	}
 	var magic [4]byte
 	if _, err := tmp.ReadAt(magic[:], 0); err != nil || !isJPEG(magic[:]) {
@@ -276,9 +276,9 @@ func (a *App) savePhoto(r io.Reader, loc *time.Location) (*Photo, error) {
 	}
 	mp := float64(cfg.Width) * float64(cfg.Height) / 1e6
 	if mp > maxMegapixels {
-		return nil, fmt.Errorf("photo is %.0f MP (%d×%d); the limit is %d MP. "+
+		return nil, &photoRefusal{adminErrPhotoPixels, fmt.Sprintf("photo is %.0f MP (%d×%d); the limit is %d MP. "+
 			"The phone's HEIF→JPEG export at Most Compatible is fine, or share a smaller copy.",
-			mp, cfg.Width, cfg.Height, maxMegapixels)
+			mp, cfg.Width, cfg.Height, maxMegapixels)}
 	}
 
 	// The one decode. Everything below derives from img and drops it.

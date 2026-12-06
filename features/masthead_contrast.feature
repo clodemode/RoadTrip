@@ -33,6 +33,18 @@ Feature: Every control on the masthead and in the stop row can be read
       | stop row button hover  | .stop-row .stop-btn:hover                 | .stop-row .stop-btn |
       | stop row disabled      | .stop-row .stop-btn[aria-disabled="true"] | .stop-row .stop-btn |
 
+  Scenario Outline: FreeLance Destined's Navigate in Waze reads at 7 to 1 or better
+    FreeLance Destined has no stop row, so its own Navigate in Waze button is
+    its only navigation: it meets the bar the stop row meets.
+
+    Given the stylesheet is read
+    Then the "<control>" rule "<selector>" reads at 7 to 1 or better, taking its ink from "<ink from>" when it sets none
+
+    Examples:
+      | control                  | selector        | ink from  |
+      | FreeLance Waze           | .hud-waze       | .hud-waze |
+      | FreeLance Waze on hover  | .hud-waze:hover | .hud-waze |
+
   Scenario: Every masthead control is on the contrast list
     Given the masthead's template
     Then every link and button in the masthead is one the contrast list names

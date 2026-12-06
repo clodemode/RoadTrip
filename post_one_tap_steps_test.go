@@ -109,8 +109,8 @@ func initPostOneTapScenarios(sc *godog.ScenarioContext, p *postWorld) {
 		if err != nil {
 			return err
 		}
-		if msg := q.Query().Get("error"); !strings.Contains(msg, "Say something") {
-			return fmt.Errorf("the sentence is %q", msg)
+		if code := q.Query().Get("error"); !strings.Contains(adminRefusals[code], "Say something") {
+			return fmt.Errorf("the code is %q, which names %q", code, adminRefusals[code])
 		}
 		return nil
 	})

@@ -526,7 +526,14 @@ button.hud-tool { width: 100%; font-family: inherit; cursor: pointer; }
 .hud-road { grid-area: road; background: #fff; border: 3px solid #111827; border-radius: 1rem; padding: .8rem .7rem; min-height: 60vh; display: flex; flex-direction: column; gap: .5rem; }
 .hud-next { font-size: 1.9rem; line-height: 1.15; margin: 0; overflow-wrap: anywhere; }
 .hud-dist { font-size: 1.1rem; margin: 0; } .hud-dist b { font-size: 2.2rem; font-variant-numeric: tabular-nums; }
-.hud-waze { font-size: 1.3rem; font-weight: 700; padding: .9rem .5rem; border-radius: .8rem; }
+/* FreeLance Destined's Navigate in Waze: its only navigation, so it meets the
+   stop row's bar (7 to 1) with the stop row's colours, not the primary blue. */
+.hud-waze { font-size: 1.3rem; font-weight: 700; padding: .9rem .5rem; border-radius: .8rem;
+  --bs-btn-color: #ffffff; --bs-btn-bg: #1f2937; --bs-btn-border-color: #111827;
+  --bs-btn-hover-color: #ffffff; --bs-btn-hover-bg: #111827; --bs-btn-hover-border-color: #111827;
+  --bs-btn-active-color: #ffffff; --bs-btn-active-bg: #111827; --bs-btn-active-border-color: #111827;
+  background: #1f2937; color: #ffffff; border: 2px solid #111827; }
+.hud-waze:hover, .hud-waze:focus { background: #111827; color: #ffffff; }
 .hud-chips { list-style: none; margin: .4rem 0 0; padding: 0; display: flex; flex-direction: column; gap: .4rem; }
 .hud-chip { padding: .4rem .6rem; border-radius: .6rem; border: 2px solid #111827; background: #fff; font-weight: 600; font-size: .95rem; overflow-wrap: anywhere; }
 .hud-chip.items { background: #fef3c7; border-color: #92400e; color: #78350f; }
