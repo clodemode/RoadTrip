@@ -55,8 +55,8 @@ func initDepartureScenarios(sc *godog.ScenarioContext, p *postWorld, s *scWorld)
 		}
 		return nil
 	})
-	sc.Step(`^the driver screen reads "Packing, not driving yet" and offers "Driving now"$`, func() error {
-		for _, want := range []string{"Packing, not driving yet", "Driving now", `action="/driver/ride/depart"`} {
+	sc.Step(`^the driver screen reads "Packing, not traveling yet" and offers "Traveling now"$`, func() error {
+		for _, want := range []string{"Packing, not traveling yet", "Traveling now", `action="/driver/ride/depart"`} {
 			if !strings.Contains(screen, want) {
 				return fmt.Errorf("the driver screen does not say %q", want)
 			}
@@ -74,7 +74,7 @@ func initDepartureScenarios(sc *godog.ScenarioContext, p *postWorld, s *scWorld)
 		}
 		return nil
 	})
-	sc.Step(`^the Ride page's start row reads "Packing, not driving yet" and offers "Driving now"$`, func() error {
+	sc.Step(`^the Ride page's start row reads "Packing, not traveling yet" and offers "Traveling now"$`, func() error {
 		i := strings.Index(screen, `<li class="cp start`)
 		if i < 0 {
 			return fmt.Errorf("the Ride page has no start row")
@@ -83,7 +83,7 @@ func initDepartureScenarios(sc *godog.ScenarioContext, p *postWorld, s *scWorld)
 		if j := strings.Index(row, "</li>"); j >= 0 {
 			row = row[:j]
 		}
-		for _, want := range []string{"Packing, not driving yet", "Driving now", `action="/driver/ride/depart"`} {
+		for _, want := range []string{"Packing, not traveling yet", "Traveling now", `action="/driver/ride/depart"`} {
 			if !strings.Contains(row, want) {
 				return fmt.Errorf("the start row does not say %q: %s", want, row)
 			}
@@ -93,10 +93,10 @@ func initDepartureScenarios(sc *godog.ScenarioContext, p *postWorld, s *scWorld)
 		}
 		return nil
 	})
-	sc.Step(`^kris taps Driving now$`, func() error {
+	sc.Step(`^kris taps Traveling now$`, func() error {
 		w := doAs(p.t, p.sim.app, p.sim.cookies["kris"], "POST", "/driver/ride/depart", url.Values{})
 		if w.Code != http.StatusSeeOther {
-			return fmt.Errorf("Driving now answered %d: %s", w.Code, w.Body.String())
+			return fmt.Errorf("Traveling now answered %d: %s", w.Code, w.Body.String())
 		}
 		return nil
 	})
