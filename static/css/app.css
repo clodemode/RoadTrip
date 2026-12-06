@@ -512,6 +512,12 @@ body[data-leg="mammoth-lakes-to-san-jose"] { /* Mono Lake, Tioga, Central Valley
    (driver_stop_row.feature checks the template against this list). */
 .hud { display: grid; grid-template-columns: 76px 1fr 76px; grid-template-areas: "top top top" "stops stops stops" "maps maps maps" "tracks tracks tracks" "player player player" "left road right" "sim sim sim" "trips trips trips" "bottom bottom bottom"; gap: .6rem; padding: .6rem 0 1rem; color: #111827; }
 .hud-sim { grid-area: sim; }
+/* The Traveller screen (a flying trip) leads with today's bookings: its own row
+   on top, so a road trip's grid is not changed by a row it never fills. */
+.hud[data-traveller] { grid-template-areas: "today today today" "top top top" "stops stops stops" "maps maps maps" "tracks tracks tracks" "player player player" "left road right" "sim sim sim" "trips trips trips" "bottom bottom bottom"; }
+.hud-today { grid-area: today; background: #fff; border: 3px solid #111827; border-radius: 1rem; padding: .6rem .7rem; }
+.hud-today .today-next-when { font-size: 1.1rem; margin: 0 0 .4rem; }
+.hud-today .today-row { padding: .35rem 0; }
 .hud-top { grid-area: top; display: flex; flex-wrap: wrap; gap: .4rem; }
 .hud-gauge { flex: 1 1 28%; min-width: 92px; background: #fff; border: 2px solid #111827; border-radius: .6rem; padding: .3rem .5rem; display: flex; flex-direction: column; }
 .hud-k { font-size: .75rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #374151; margin: 0; }

@@ -89,6 +89,7 @@ func TestFeatures(t *testing.T) {
 				initLegCaveatScenarios(t, sc)
 				initRecordedScenarios(t, sc)
 				initVisitorPositionScenarios(t, sc)
+				initTravellerScreenScenarios(t, sc)
 			}()
 		},
 		Options: &godog.Options{

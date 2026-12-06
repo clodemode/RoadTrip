@@ -151,3 +151,14 @@ test('the stop row: Navigate follows the chosen maps link, Check in only inside 
   assert.deepEqual(stopRowState({ ...base, has_next: false }).navigate, { href: '', disabled: true, sub: 'No stop ahead' });
   assert.equal(stopRowState({ ...base, nav_href: '' }).navigate.href, 'https://waze.example/w');
 });
+
+test('the centre of the screen: Drive before the start, Staying on a stay day, else Next', () => {
+  const mod = { exports: {} };
+  const ctx = { module: mod, document: { getElementById: () => null, addEventListener() {} }, window: { addEventListener() {} }, navigator: {} };
+  vm.runInNewContext(readFileSync(new URL('../static/js/hud.js', import.meta.url), 'utf8'), ctx);
+  const centre = (h) => JSON.parse(JSON.stringify(mod.exports.centreText(h)));
+  assert.deepEqual(centre({ drive_started: true, stay: true, has_next: false, tonight_name: 'Saltreed Bay' }), { k: 'Staying', next: 'Saltreed Bay' });
+  assert.deepEqual(centre({ drive_started: true, has_next: true, next_name: 'Birch Gate' }), { k: 'Next', next: 'Birch Gate' });
+  assert.deepEqual(centre({ drive_started: true, has_next: false }), { k: 'Next', next: 'No stop ahead' });
+  assert.deepEqual(centre({ drive_started: false, start_name: 'Alder' }), { k: 'Drive', next: 'Start · Alder' });
+});

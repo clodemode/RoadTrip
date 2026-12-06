@@ -86,6 +86,10 @@ func menuFor(active, started, driver, chesterOn bool, path string) []menuItem {
 func pageHead(name string, data map[string]any, rideName string) (string, []crumb) {
 	title, _ := data["Title"].(string)
 	ride := crumb{rideName, "/"}
+	word, _ := data["ScreenWord"].(string)
+	if word == "" {
+		word = "Driver"
+	}
 	page := func(t string) (string, []crumb) { return t, []crumb{ride, {t, ""}} }
 	switch name {
 	case "index.html":
@@ -104,13 +108,13 @@ func pageHead(name string, data map[string]any, rideName string) (string, []crum
 		if cp, ok := data["CheckinCP"].(*Checkpoint); ok && cp != nil {
 			t = "Check in at " + cp.Name
 		}
-		return t, []crumb{ride, {"Driver", "/driver"}, {t, ""}}
+		return t, []crumb{ride, {word, "/driver"}, {t, ""}}
 	case "post_edit.html":
-		return "Edit post", []crumb{ride, {"Driver", "/driver"}, {"Edit post", ""}}
+		return "Edit post", []crumb{ride, {word, "/driver"}, {"Edit post", ""}}
 	case "chester.html":
 		return page("Chester")
 	case "driver.html":
-		return page("Driver")
+		return page(word)
 	case "plan.html":
 		return page("Plan")
 	case "photos.html":
@@ -120,7 +124,7 @@ func pageHead(name string, data map[string]any, rideName string) (string, []crum
 	case "users.html":
 		return page("Users")
 	case "profile.html":
-		return "My places", []crumb{ride, {"Driver", "/driver"}, {"My places", ""}}
+		return "My places", []crumb{ride, {word, "/driver"}, {"My places", ""}}
 	case "login.html":
 		return page("Sign in")
 	}
@@ -133,7 +137,9 @@ func pageHead(name string, data map[string]any, rideName string) (string, []crum
 // chrome fills the template data the banner, the strip and the page head read.
 func (a *App) chrome(r *http.Request, name string, data map[string]any, authed, driver bool) {
 	active, started, finished := false, false, false
+	mode := ""
 	if rv, err := a.loadRideSlug(a.shownSlug(r)); err == nil {
+		mode = rv.Ride.Mode
 		active = rideActive(rv.Legs)
 		finished = rideFinished(rv.Legs)
 		started = driveStarted(rv.Legs)
@@ -155,7 +161,20 @@ func (a *App) chrome(r *http.Request, name string, data map[string]any, authed, 
 		}
 	}
 	chesterOn, _ := data["ChesterOn"].(bool)
-	data["Menu"] = menuFor(active, started, driver, chesterOn, r.URL.Path)
+	// A flying trip's /driver is the Traveller screen: the masthead, the
+	// breadcrumb and the title say so, and its music card is Island Vibes.
+	word := screenWord(mode)
+	data["ScreenWord"], data["Traveller"], data["MusicTitle"] = word, travellerScreen(mode), musicTitle(mode)
+	menu := menuFor(active, started, driver, chesterOn, r.URL.Path)
+	for i := range menu {
+		if menu[i].Href == "/driver" {
+			menu[i].Label = word
+		}
+	}
+	data["Menu"] = menu
+	if name == "driver.html" {
+		data["Title"] = word
+	}
 	hud, _ := data["HUD"].(bool)
 	data["TracksOn"] = a.tracks != nil
 	emb, _ := data["Embed"].(bool)
