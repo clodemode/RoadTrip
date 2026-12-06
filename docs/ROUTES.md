@@ -73,6 +73,21 @@ files it renders with.
 | `GET /driver/chester/memory`, `POST /driver/chester/memory/clear` | what Chester remembers about the signed-in traveller's tastes, and clearing it |
 | `GET /driver/chester/log`, `GET /driver/chester/log.json`, `POST /driver/chester/log/{id}` | every question, its cost, and the verdict on it |
 
+## The change API
+
+Every trip change as a named op, planned first and applied by its plan hash
+(see [Change API](OPERATIONS.md#change-api)). A caller is a client token with
+scope `read` or `change`, or a signed-in person; the fixed push token and an
+unscoped or backup token are refused (403). Bodies are JSON.
+
+| route | what it is |
+|---|---|
+| `GET /driver/change/v1/ops` | the ops, each with its arguments and whether it writes |
+| `POST /driver/change/v1/ops/{op}/plan` | `{"args": {...}}`: reads and writes nothing but an audit row; answers `plan_hash`, `summary`, `before`, `after`, `refusals`. A `read` token plans only the ops that write nothing |
+| `POST /driver/change/v1/ops/{op}/apply` | `{"args": {...}, "plan_hash": "..."}`: plans again and writes only when the hash matches; 400 `plan_hash is required`, 409 `stale: plan again`, 409 with the refusals; keeps a snapshot and an audit row; a `change` token or a signed-in person |
+| `GET /driver/change/v1/audit` | every plan and apply the caller may see, newest first (at most 200) |
+| `GET /driver/change/v1/audit/{id}` | one audit row, with its snapshot's before and after |
+
 ## Admins only
 
 | route | what it is |

@@ -123,6 +123,10 @@ type App struct {
 	driveSeed func() uint64
 	// cards holds the trip cards drawn and their hashes (social_card_ride.go).
 	cards cardCache
+	// changeMu is held across one change-API apply: the re-plan, the
+	// snapshot and the write (change_handlers.go), so two applies never
+	// interleave between a hash check and its write.
+	changeMu sync.Mutex
 }
 
 // PIN_PRECISION values. See App.pinPrecision.

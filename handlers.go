@@ -100,10 +100,14 @@ func (a *App) funcs() template.FuncMap {
 		},
 		"row": func(c Checkpoint, legOrd int, driver, chesterOn bool, nextID int64, showTZ bool, navLegID int64, started bool, addr map[int]string) stopRow {
 			open := !c.IsStart && c.ArrivedAt == "" && c.SkippedAt == ""
-			return stopRow{Checkpoint: c, LegOrd: legOrd, Driver: driver, ChesterOn: chesterOn, Next: c.ID == nextID, ShowTZ: showTZ, Addr: addr,
+			r := stopRow{Checkpoint: c, LegOrd: legOrd, Driver: driver, ChesterOn: chesterOn, Next: c.ID == nextID, ShowTZ: showTZ, Addr: addr,
 				Nav:     driver && open && (c.ID == nextID || c.LegID == navLegID),
 				CheckIn: driver && open && started,
 				Opened:  c.IsStart && c.ArrivedAt == "" && a.tripOpened(a.store.rideOfLeg(c.LegID))}
+			if r.Opened {
+				r.Depart = a.rideDepartWords(a.store.rideOfLeg(c.LegID))
+			}
+			return r
 		},
 		"legColor":   legColor,
 		"trimPrefix": func(s, prefix string) string { return strings.TrimPrefix(s, prefix) },
@@ -224,6 +228,9 @@ func (a *App) routes() http.Handler {
 	mux.Handle("POST /driver/backup/capture", a.requireKeeper(a.backupCaptureTake))
 	mux.Handle("GET /driver/backup/capture/{id}/blob/{sha256}", a.requireKeeper(a.backupBlob))
 	mux.Handle("POST /driver/backup/capture/{id}/release", a.requireKeeper(a.backupRelease))
+	// The change API (change_handlers.go): a client token with scope read or
+	// change, or a signed-in person. The routes check their own caller.
+	a.changeRoutes(mux)
 	mux.Handle("GET /driver/tokens", a.requireAdmin(a.tokensPage))
 	mux.Handle("POST /driver/tokens", a.requireAdmin(a.tokensRegister))
 	mux.Handle("POST /driver/tokens/{label}/revoke", a.requireAdmin(a.tokensRevoke))
@@ -259,7 +266,7 @@ func (a *App) routes() http.Handler {
 	mux.Handle("POST /driver/trip", a.requireKeeper(a.tripPush))
 	mux.Handle("POST /driver/ride/active", a.requireKeeper(a.rideActivate))
 	mux.Handle("POST /driver/ride/mine", a.requireAuth(a.rideMine)) // the trip this person works on (my_ride.go)
-	// Traveling now: the departure stamped at the tap (departure.go).
+	// Traveling now (Driving now): the departure stamped at the tap (departure.go).
 	mux.Handle("POST /driver/ride/depart", a.requireRide(a.rideDepart))
 	mux.Handle("POST /driver/ride/{slug}/delete", a.requireKeeper(a.rideDelete))
 	mux.Handle("POST /driver/ride/{slug}/visibility", a.requireKeeper(a.rideVisibilitySet))
@@ -1422,6 +1429,8 @@ type stopRow struct {
 	// Opened: the start row of a trip opened by a Start post that the car has
 	// not yet left. The row reads the open state, as the driver screen does.
 	Opened bool
+	// Depart is the departure's words for the trip's mode, set on an Opened row.
+	Depart departWords
 	// Addr is the private addresses by checkpoint ord, set for the signed-in
 	// trip-keeper's render only (navAddresses); nil otherwise.
 	Addr map[int]string
@@ -2907,7 +2916,7 @@ func (a *App) postCreate(w http.ResponseWriter, r *http.Request) {
 			msg = "Drive started from " + start.Name + " at " + at.In(loadLoc(start.TZ)).Format("3:04 PM MST") + " by the simulated car"
 		} else {
 			a.melt.Event("trip_opened", map[string]any{"vouched_by": startSrc, "km": math.Round(startKm*10) / 10})
-			msg = "Trip opened at " + start.Name + ". The drive is stamped when the car leaves, or tap Traveling now"
+			msg = "Trip opened at " + start.Name + ". The departure is stamped when you leave, or tap " + departWordsFor(rv.Ride.Mode).Now
 		}
 		log.Printf("post %d: trip opened at %s by %s", post.ID, start.Name, startSrc)
 		// A start is finished business: back to the driver screen, which says so.

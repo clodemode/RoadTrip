@@ -223,8 +223,9 @@ re-read when it changes, never in the repo or the image).
 2. **Register** on `/driver/tokens`, signed in as an admin: the label (the
    client's name: `a-z`, `0-9`, `.`, `_`, `-`), the hash (exactly 64
    lowercase hex characters), an optional trip, and days until it expires
-   (default 30, at most 90), and its scope: none (every keeper route) or
-   `backup` (see [Backup](#backup)). A duplicate label or hash, an unknown
+   (default 30, at most 90), and its scope: none (every keeper route but
+   the change API), `backup` (see [Backup](#backup)), `read` or `change`
+   (see [Change API](#change-api)). A duplicate label or hash, an unknown
    trip, a backup token bound to a trip or any other bad field is a 400 and
    nothing is stored. The page lists each token by label with its trip,
    scope, created, expires, last used and state, and has Revoke. It never shows or takes a secret.
@@ -253,6 +254,49 @@ final: that label and that hash are never registered again. Each use stamps
 `last_used_at` (at most once a minute), and the request log line ends
 `client=<label>`. A bearer value nothing matches ends the line
 `token=refused`; neither a token nor its hash is ever logged.
+
+## Change API
+
+Every trip change is a named op (`change_ops.go`), planned first and applied
+by its plan hash (`change_handlers.go`, routes in
+[ROUTES](ROUTES.md#the-change-api)). Phase A has three ops:
+
+| op | writes | arguments |
+|---|---|---|
+| `trip.read` | no | `trip`: any trip the caller may ride, not only the one the site shows. Its kind (Road Trip or Island Trip), state, days, stops (numbered from 1, the start), bookings, arrivals and post count; a private stop is its published cell, and the private overlay is never in it |
+| `trip.depart` | yes | `trip`, `at`, `tz`: Traveling now on an Island Trip (mode FLY), Driving now on a Road Trip: the start's departure stamped at `at` or now, and the trip opened |
+| `stop.arrive` | yes | `trip`, `stop`, `at`, `tz`, `clear`: stamp, re-stamp or clear one stop's arrival |
+
+`at` is RFC 3339 with an offset, or a local `2006-01-02T15:04` read in `tz`
+(default the stop's own zone); blank is now, and a time in the future is
+refused, as it is in the browser. A blank `trip` is the trip the caller works
+on: a bound token's trip, a person's own trip, else the ride the site shows.
+
+**Plan, then apply.** A plan reads and writes nothing but its audit row, and
+answers a summary, the before and after, any refusals, and `plan_hash`: sha256
+of the op, its arguments and a fingerprint of every row the plan read. An apply
+carries the same arguments and that hash. The server plans again under one
+lock; a different hash is `409 stale: plan again` and nothing is written, no
+hash is `400 plan_hash is required`, and a plan with refusals is never applied.
+Each stamp goes through the one arrival path (`arriveCheckpoint`), the same as
+the browser's.
+
+**Snapshot and audit.** Before an apply writes, the rows it touches are kept
+in `change_snapshots` (and the trip document under `$DATA_DIR/change/<id>/`
+for an op that rewrites it); the backup captures the whole volume, this is the
+per-change record. Every plan and apply is a row in `change_audit`: when, the
+caller (the token's label or the person's username), the op, the arguments (a
+private argument named, never shown), the plan hash and the outcome
+(`planned`, `applied`, `stale`, `refused: ...`, `failed`).
+
+**Who may call.** A client token with scope `read` plans the ops that write
+nothing and reads the audit; with scope `change` it also plans and applies
+every op. Either opens the change API and nothing else: on every old form
+route it is the same answer as a token nobody registered. A token bound to a
+trip works on that trip and is refused (403) on any other. A signed-in person
+is a caller like a token, on the trips they may ride (`mayRide`). The fixed
+push token and an unscoped or backup token are refused: the audit always names
+a client. Register Duet's token as label `duet`, scope `change`.
 
 ## Backup
 

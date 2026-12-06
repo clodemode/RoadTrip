@@ -108,8 +108,8 @@
         {{else if .PlannedArrive}}<span class="muted">Plan: arrive {{clock .PlannedArrive .TZ}}</span>
         {{else if .PlannedDepart}}<span class="muted">Plan: depart {{clock .PlannedDepart .TZ}}</span>{{end}}
         {{if .Driver}}
-          {{if and .IsStart (not .ArrivedAt)}}{{if .Opened}}<span class="muted opened">Packing, not traveling yet</span>
-          <form method="post" action="/driver/ride/depart" class="d-inline"><button class="btn btn-sm btn-primary">Traveling now</button></form>{{else}}<a class="btn btn-sm btn-primary" href="/driver/post">Start the drive</a>{{end}}{{end}}
+          {{if and .IsStart (not .ArrivedAt)}}{{if .Opened}}<span class="muted opened">{{.Depart.Packing}}</span>
+          <form method="post" action="/driver/ride/depart" class="d-inline"><button class="btn btn-sm btn-primary">{{.Depart.Now}}</button></form>{{else}}<a class="btn btn-sm btn-primary" href="/driver/post">Start the drive</a>{{end}}{{end}}
           {{if .CheckIn}}<a class="btn btn-sm btn-primary" href="/driver/post?checkpoint={{.ID}}">Check in</a>{{end}}
           {{if .Nav}}{{if .NoAddr}}<span class="no-address muted small">No address on file</span>{{else}}{{$l := .Links}}
           <a class="btn btn-sm btn-outline-primary" href="{{$l.Waze}}" rel="noopener">Navigate in Waze <span class="nav-to">to {{.NavTo}}</span></a>

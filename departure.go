@@ -4,15 +4,50 @@ import (
 	"log"
 	"math"
 	"net/http"
+	"strings"
 	"time"
 )
 
 // A stamp is caused by the car (Kris, 2026-11-18). Opening the trip is not the
 // departure: "Start the drive" stores opened_at on the ride and stamps
 // nothing. The start's departure stamp is written by the first position that
-// shows the car has left the start, or by the Traveling now button for a phone
+// shows the car has left the start, or by the Traveling now (Driving now) button for a phone
 // that sends no position. Drive time, ETAs and leg timing read the stamp, so
 // they count from the departure alone.
+
+// departWords are the departure's words on the driver screen and the Ride
+// page. A trip's mode decides them, here and nowhere else (Kris, 2026-12-06):
+// an Island Trip (mode FLY) is Traveling now, a Road Trip (mode CAR) is
+// Driving now.
+type departWords struct {
+	Now     string `json:"now"`     // the button
+	Packing string `json:"packing"` // the line while the trip is open and the start not left
+}
+
+func departWordsFor(mode string) departWords {
+	if strings.EqualFold(strings.TrimSpace(mode), "FLY") {
+		return departWords{Now: "Traveling now", Packing: "Packing, not traveling yet"}
+	}
+	return departWords{Now: "Driving now", Packing: "Packing, not driving yet"}
+}
+
+// tripKind is the trip's kind as the copy names it: an Island Trip for a
+// trip of planes and beaches (mode FLY), else a Road Trip.
+func tripKind(mode string) string {
+	if strings.EqualFold(strings.TrimSpace(mode), "FLY") {
+		return "Island Trip"
+	}
+	return "Road Trip"
+}
+
+// rideDepartWords is departWordsFor the mode of ride slug.
+func (a *App) rideDepartWords(slug string) departWords {
+	mode := ""
+	if r, err := a.store.Ride(slug); err == nil {
+		mode = r.Mode
+	}
+	return departWordsFor(mode)
+}
 
 // startLeaveKm is how far from the start a position must be to say the car has
 // left it. Half a kilometre is past a driveway and a car park, and well inside
@@ -64,7 +99,7 @@ func (a *App) maybeDepart(slug string, lat, lng float64, at time.Time, src strin
 	return true
 }
 
-// rideDepart is Traveling now: the departure stamped at the tap, for a phone that
+// rideDepart is Traveling now (Driving now on a road trip): the departure stamped at the tap, for a phone that
 // sends no position. A person's explicit tap is its own cause. It opens the
 // trip too, so a trip never opened with a photo can still be set going.
 func (a *App) rideDepart(w http.ResponseWriter, r *http.Request) {

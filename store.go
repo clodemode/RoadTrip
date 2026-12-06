@@ -526,6 +526,31 @@ CREATE TABLE IF NOT EXISTS trail_points (
   source     TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS trail_points_ride ON trail_points(ride_slug, occurred_at);
+CREATE TABLE IF NOT EXISTS change_audit (
+  id          INTEGER PRIMARY KEY,
+  at          TEXT NOT NULL,
+  caller      TEXT NOT NULL,
+  caller_kind TEXT NOT NULL,
+  op          TEXT NOT NULL,
+  phase       TEXT NOT NULL,
+  ride_slug   TEXT NOT NULL DEFAULT '',
+  args        TEXT NOT NULL DEFAULT '{}',
+  plan_hash   TEXT NOT NULL DEFAULT '',
+  outcome     TEXT NOT NULL,
+  summary     TEXT NOT NULL DEFAULT '',
+  snapshot_id INTEGER
+);
+CREATE INDEX IF NOT EXISTS change_audit_ride ON change_audit(ride_slug, id);
+CREATE TABLE IF NOT EXISTS change_snapshots (
+  id         INTEGER PRIMARY KEY,
+  at         TEXT NOT NULL,
+  ride_slug  TEXT NOT NULL,
+  op         TEXT NOT NULL,
+  plan_hash  TEXT NOT NULL,
+  before     TEXT NOT NULL,
+  after      TEXT NOT NULL DEFAULT '',
+  trip_file  TEXT NOT NULL DEFAULT ''
+);
 `
 
 type Store struct{ db *sql.DB }
