@@ -39,6 +39,7 @@ type dtWorld struct {
 	script   []http.HandlerFunc
 	tracksOn bool
 	moDown   bool
+	none     []string // searches holding one of these match no album
 	spent    bool
 	draws    []uint64
 	seed     []func()
@@ -152,6 +153,7 @@ func (w *dtWorld) build() error {
 			a.id, a.album, a.artist, a.id, a.playable))
 	}
 	w.mo.body = `{"q":"x","albums":[` + strings.Join(rows, ",") + `],"artists":[],"playlists":[]}`
+	w.mo.none = w.none
 	if w.moDown {
 		w.mo.status, w.mo.body = 503, `{"error":"down `+rtKey+`"}`
 	}

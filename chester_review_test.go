@@ -362,10 +362,41 @@ func TestChesterRefusesAQuestionThatCouldPassTheLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"$0.54", "$2.07", "could cost"} {
+	for _, want := range []string{"$0.54", "$2.07", "$0.72", "could cost"} {
 		if !bytes.Contains(readme, []byte(want)) {
 			t.Errorf("docs/CHESTER.md does not state the limit rule: %q is missing", want)
 		}
+	}
+}
+
+// A Drive Tracks tap may take one more request than any other question (one
+// more search round when its searches offered no album), so the limit prices
+// it at that: the extra request can never take the day past the limit.
+func TestChesterLimitPricesADriveTracksTapAtOneMoreRequest(t *testing.T) {
+	stub := newAPIStub(t, quickScript())
+	app := chesterApp(t, stub)
+	app.tracks = newRoadtracks(rtKey, newMO(t).srv.URL)
+	cfg := app.chester.cfg
+	//   a tap: (3 + 1) x (8,000 x $20/M + 2 x $0.01) = $0.72
+	if d, q := cfg.Quick.worstDriveUSD(), cfg.Quick.worstUSD(); !near(d, 0.72) || !near(d-q, q/chesterRounds) || chesterAgainRounds != 1 {
+		t.Fatalf("a Drive Tracks tap is priced at $%v beside a quick question's $%v, want $0.72 and one request more", d, q)
+	}
+	if err := app.store.InsertChesterQuery(&ChesterQuery{User: "push-token", AskedAt: utcString(time.Now().UTC()), Mode: chesterQuick,
+		Question: "earlier", Model: stubModel, USD: 4.40, PosSource: "none"}); err != nil {
+		t.Fatal(err)
+	}
+	// $0.60 left: a typed quick question ($0.54) fits, a tap ($0.72) does not.
+	w := askForm(t, app, url.Values{"source": {chesterSourceDrive}})
+	if said := refusal(t, w); w.Code != http.StatusTooManyRequests || !strings.Contains(said, "$0.60 left") ||
+		!strings.Contains(said, "can cost up to $0.72") {
+		t.Errorf("a Drive Tracks tap with $0.60 left: status %d: %q", w.Code, said)
+	}
+	if n := len(stub.requests()); n != 0 {
+		t.Fatalf("the API was asked %d time(s); a refused tap must not reach it", n)
+	}
+	askEvents(t, askForm(t, app, url.Values{"preset": {"fuel"}}))
+	if n := len(stub.requests()); n != 1 {
+		t.Errorf("the API was asked %d time(s), want once: the quick question still fits", n)
 	}
 }
 
@@ -521,7 +552,7 @@ func TestChesterCachedPrefixDoesNotMoveWithTheCar(t *testing.T) {
 			t.Errorf("the tools carry %q, which moves with the car", moving)
 		}
 	}
-	if east.PromptVersion != "chester-rt-19" {
+	if east.PromptVersion != "chester-rt-20" {
 		t.Errorf("the prompt version is %q; the tool and the context block changed, so it must have too", east.PromptVersion)
 	}
 }

@@ -19,11 +19,13 @@ Feature: Chester always ends an album ask in an answer, and asks a backup model 
   Background:
     Given the library to search holds "Raising Sand" by "Robert Plant & Alison Krauss", playable
 
+  # Since 2026-12-06 a Drive Tracks tap whose searches offered no album is
+  # given one more search round, once, so this tap takes four requests.
   Scenario: Every round is a search, and the tap still ends in a plain sentence
     Given RoadTracks is on for Chester
     And the model searches the library for "Nobody At All" in every round it is given
     When the driver asks Drive Tracks for an album
-    Then the model was asked 3 times
+    Then the model was asked 4 times
     And the searches before the last round were told there are no more searches
     And the last request withdraws the search tool
     And the page shows a plain sentence saying the library was searched, and no error

@@ -28,6 +28,7 @@ type moStub struct {
 	albums int // album answers asked for, the stub's own count
 	status int
 	body   string
+	none   []string // a search holding one of these (lower case) matches no album
 }
 
 func newMO(t *testing.T) *moStub {
@@ -39,6 +40,11 @@ func newMO(t *testing.T) *moStub {
 		s.mu.Lock()
 		s.auth, s.query = r.Header.Get("Authorization"), r.URL.Query().Get("q")
 		st, body := s.status, strings.ReplaceAll(s.body, "BASE", s.srv.URL)
+		for _, n := range s.none {
+			if r.URL.Path == "/api/roadtracks/search" && strings.Contains(strings.ToLower(s.query), n) {
+				body = `{"q":"x","albums":[],"artists":[],"playlists":[]}`
+			}
+		}
 		s.mu.Unlock()
 		if strings.HasPrefix(r.URL.Path, "/api/roadtracks/album/") {
 			s.mu.Lock()

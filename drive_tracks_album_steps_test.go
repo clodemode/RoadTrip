@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -29,6 +30,81 @@ func registerDriveAlbumSteps(sc interface{ Step(expr, stepFunc any) }, w *dtWorl
 	sc.Step(`^no request to the model forced a tool$`, func() error { return w.noForce("") })
 	sc.Step(`^no request to the model forced the tool "([^"]*)"$`, w.noForce)
 	sc.Step(`^the trip-keeper types "([^"]*)" to Chester$`, w.typeAsk)
+	sc.Step(`^the music library holds no name with "([^"]*)" in it$`, func(s string) error {
+		w.none = append(w.none, strings.ToLower(s))
+		return nil
+	})
+	sc.Step(`^the question took (\d+) requests to the model$`, func(n int) error {
+		if got := len(w.stub.requests()); got != n || got > chesterRounds+chesterAgainRounds {
+			return fmt.Errorf("the model was asked %d time(s), want %d and never more than %d", got, n, chesterRounds+chesterAgainRounds)
+		}
+		return nil
+	})
+	sc.Step(`^request (\d+) to the model was asked in words to search again for different artists, with the searches still open$`, func(n int) error {
+		body, err := w.requestBody(n)
+		if err != nil {
+			return err
+		}
+		if lastWords(body) != chesterSearchAgain {
+			return fmt.Errorf("request %d did not end with the words asking for another search: %q", n, lastWords(body))
+		}
+		if bytes.Contains(body, []byte(chesterNoMoreSearches)) || bytes.Contains(body, []byte(`"tool_removal"`)) {
+			return fmt.Errorf("request %d was told there are no more searches", n)
+		}
+		return nil
+	})
+	sc.Step(`^request (\d+) to the model was told there are no more searches$`, func(n int) error {
+		body, err := w.requestBody(n)
+		if err != nil {
+			return err
+		}
+		if !bytes.Contains(body, []byte(chesterNoMoreSearches)) {
+			return fmt.Errorf("request %d was not told there are no more searches", n)
+		}
+		return nil
+	})
+	sc.Step(`^no request to the model asked for another search round$`, func() error {
+		for i, r := range w.stub.requests() {
+			if bytes.Contains(r.Body, []byte(chesterSearchAgain)) {
+				return fmt.Errorf("request %d asked for another search round", i+1)
+			}
+		}
+		return nil
+	})
+	sc.Step(`^the page got the site's sentence that (\d+) searches found no album, and no error$`, func(n int) error {
+		if strings.Contains(w.raw, `"t":"error"`) || w.code != http.StatusOK {
+			return fmt.Errorf("the tap ended in an error: %d %s", w.code, w.raw)
+		}
+		want, _ := json.Marshal(chesterMusicNone(n, 0))
+		if !strings.Contains(w.raw, string(want)) {
+			return fmt.Errorf("the page was not sent %s: %s", want, w.raw)
+		}
+		return nil
+	})
+	sc.Step(`^the Chester log says one more search round was given$`, func() error { return w.logNote(true) })
+	sc.Step(`^the Chester log does not say one more search round was given$`, func() error { return w.logNote(false) })
+}
+
+// requestBody is the nth request to the model, counted from 1.
+func (w *dtWorld) requestBody(n int) ([]byte, error) {
+	reqs := w.stub.requests()
+	if n < 1 || n > len(reqs) {
+		return nil, fmt.Errorf("the model was asked %d time(s); there is no request %d", len(reqs), n)
+	}
+	return reqs[n-1].Body, nil
+}
+
+// logNote reads the newest row of the signed-in log for the note a granted
+// search round leaves.
+func (w *dtWorld) logNote(want bool) error {
+	rows, err := w.app.store.ChesterQueriesOf("kris")
+	if err != nil || len(rows) == 0 {
+		return fmt.Errorf("no Chester row to read: %v", err)
+	}
+	if got := strings.Contains(rows[0].Note, chesterAgainNote); got != want {
+		return fmt.Errorf("the newest row's note is %q", rows[0].Note)
+	}
+	return nil
 }
 
 // lastWords is the last text block of the last user message of a request

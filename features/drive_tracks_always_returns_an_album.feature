@@ -44,3 +44,46 @@ Feature: Every Drive Tracks tap ends in one album card, never in words alone
     When the driver taps Drive Tracks
     Then the card is told to start no album
     And no request to the model forced a tool
+
+  # Kris, 2026-12-06: a tap ended in words and no album. Two rounds of four
+  # searches each offered nothing (five names not in the library, three whose
+  # every album was by an artist picked lately), and the third round could only
+  # write. The library has a name search and no browse, so a Drive Tracks
+  # question whose searches offered nothing gets one more search round, once.
+  Scenario: Two search rounds that offer nothing are followed by one more, and its album comes back
+    Given the music library holds no name with "nobody" in it
+    And the model will search the library for "nobody one"
+    And the model will search the library for "nobody two"
+    And the model will search the library for "the beatles"
+    And the model will then show the album "m1" because "Familiar and unhurried for the open road"
+    When the driver taps Drive Tracks
+    Then request 3 to the model was asked in words to search again for different artists, with the searches still open
+    And request 4 to the model was told there are no more searches
+    And the question took 4 requests to the model
+    And exactly one album card came back, for album 42
+    And the card is told to start album 42 "Abbey Road" by "The Beatles"
+    And the Chester log says one more search round was given
+
+  Scenario: Three search rounds that offer nothing end in the site's plain sentence, with no card and no error
+    Given Drive Tracks picked album 42 "Abbey Road" by "The Beatles" 1 days ago on another trip
+    And the music library holds no name with "nobody" in it
+    And the model will search the library for "the beatles"
+    And the model will search the library for "nobody two"
+    And the model will search the library for "the beatles"
+    And the model will search the library for "nobody four"
+    When the driver taps Drive Tracks
+    Then request 3 to the model was asked in words to search again for different artists, with the searches still open
+    And the question took 4 requests to the model
+    And the page got the site's sentence that 4 searches found no album, and no error
+    And the card is told to start no album
+
+  Scenario: A typed music question whose searches offer nothing gets no extra round
+    Given the music library holds no name with "nobody" in it
+    And the model will search the library for "nobody one"
+    And the model will search the library for "nobody two"
+    And the model will then write "Nothing in the library fits that."
+    When the trip-keeper types "Play me something by nobody" to Chester
+    Then request 3 to the model was told there are no more searches
+    And no request to the model asked for another search round
+    And the question took 3 requests to the model
+    And the Chester log does not say one more search round was given
