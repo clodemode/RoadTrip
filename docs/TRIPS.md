@@ -325,8 +325,8 @@ bookings say where the traveller is and when.
 breadcrumb and the title say Traveller, and it leads with today's bookings
 (without the private detail, which stays on Today), then Post a photo and
 Check in. It keeps the clocks-change strip, the ETA and the music card, which
-an Island Trip titles Island Vibes. It drops Navigate, the maps-app choice and
-the miles done and left. A road trip's driver screen is unchanged. On a stay
+an Island Trip titles Island Vibes. It drops Navigate, the maps-app choice, the
+miles done and left, and the next stop's miles-ahead line. A road trip's driver screen is unchanged. On a stay
 day either screen's centre reads Staying and the place, not "No stop ahead".
 Proved by `features/traveller_screen_for_a_flying_trip.feature`.
 

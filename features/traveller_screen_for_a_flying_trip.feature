@@ -36,6 +36,13 @@ Feature: A flying trip's /driver is the Traveller screen, and a stay day says St
     Then the screen carries the clocks-change strip, the ETA and the music card
     And the screen carries no Navigate, no maps-app choice and no miles done or left
 
+  # Kris ruled 2026-12-06, after PR 150: the next stop's "N mi ahead" line goes
+  # too on a flying trip. A road trip keeps it.
+  Scenario: The Traveller screen carries no miles-ahead line
+    Given the flying fixture trip is active and kris is on it
+    When kris opens the driver screen on December 6
+    Then the screen carries no miles-ahead line
+
   Scenario: On an island trip the music card is titled Island Vibes
     Given the flying fixture trip is active and kris is on it
     When kris opens the driver screen on December 6
@@ -47,6 +54,7 @@ Feature: A flying trip's /driver is the Traveller screen, and a stay day says St
     Then the masthead menu reads "Driver" and not "Traveller"
     And the breadcrumb and the page heading read "Driver"
     And the screen carries Navigate, the maps-app choice and the miles done and left
+    And the screen carries the miles-ahead line
     And the music card is titled "RoadTracks"
     And the screen carries no bookings section
 
