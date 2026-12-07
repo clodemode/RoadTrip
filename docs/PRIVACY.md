@@ -70,6 +70,10 @@ as a choice. `features/old_photo_without_place.feature` states it.
   flips that one default; it means nothing anywhere else. Kris ruled the
   shape on 2026-09-02: *"protect personal locations, be precise with public
   locations"*.
+- A stop's **arrival point** is held to the same test. A position sent
+  with an arrival that falls inside or within 1 km of a fuzzed checkpoint is
+  stored as that checkpoint's cell, even on a public stop, and a private
+  stop keeps its own cell whatever point is sent.
 
 The form says which case it is in before you post — *publishes as: near
 <checkpoint> — a 1 km cell, not the point (this is a private place)* or
@@ -216,8 +220,9 @@ smaller copy.* The limits exist because a photo post is the one request
 that can take the machine down: on 2026-09-02 a full-size JPEG held in
 memory and decoded on the 256 MB VM was OOM-killed at anon-rss 158 MB, four
 posts were lost, and the phone saw only a reset connection. The path is
-bounded now — the upload streams to `$DATA_DIR/media/.upload-*` (multipart
-spills to `$DATA_DIR/tmp` past 1 MB; both are swept on boot), the header is
+bounded now — the upload streams to `$DATA_DIR/tmp/.upload-*`, never into
+the media folder the site serves (multipart spills there too past 1 MB, and
+the folder is swept on boot), the header is
 checked against the megapixel cap before the one decode, the thumbnail is a
 box average plus one bilinear pass (no float working buffer), and the Go
 GC runs under a soft limit of 75 % of the machine's RAM. Measured in Docker

@@ -3059,7 +3059,8 @@ func (a *App) checkpointArrive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A checkpoint of another ride is no checkpoint here (see ridePost).
-	if legs, err := a.store.Legs(a.myRide(r)); err != nil || !legInRide(legs, cp.LegID) {
+	legs, err := a.store.Legs(a.myRide(r))
+	if err != nil || !legInRide(legs, cp.LegID) {
 		http.NotFound(w, r)
 		return
 	}
@@ -3128,6 +3129,14 @@ func (a *App) checkpointArrive(w http.ResponseWriter, r *http.Request) {
 		}
 		if lat != nil {
 			loc = &LatLng{Lat: *lat, Lng: *lng}
+		}
+	}
+	// A phone standing at a private place stamps that place's cell, never
+	// its door, even on a public stop: the same test a post's pin passes
+	// (nearPrivate). A private stop already keeps its own cell (SetArrived).
+	if loc != nil && cp.Precision != precisionFuzzed {
+		if pc := nearPrivate(loc.Lat, loc.Lng, rideCheckpoints(legs)); pc != nil {
+			loc = &LatLng{Lat: pc.Lat, Lng: pc.Lng}
 		}
 	}
 

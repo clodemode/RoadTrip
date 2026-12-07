@@ -64,7 +64,7 @@ const (
 	// only ever compared when they were asked the same way.
 	// (chester-rt-3 was two wordings tried against the live API in one
 	// sitting and is not used again: rows carrying it are not all alike.)
-	chesterPromptVersion = "chester-rt-21"
+	chesterPromptVersion = "chester-rt-22"
 
 	maxChesterQuestion = 1000
 )
@@ -914,7 +914,7 @@ func (a *App) chesterContextFor(slug string, now time.Time, lat, lng *float64) (
 		}
 	}
 	if cx.Pos != nil && cx.Pos.Snapped {
-		posNote += " This is a private place, so the point is only good to about five kilometres."
+		posNote += " This is a private place, so the point is only good to about one kilometre."
 	}
 
 	di := dayOf(rv.Ride, rv.Legs, now)

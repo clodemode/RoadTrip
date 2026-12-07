@@ -94,6 +94,7 @@ func TestFeatures(t *testing.T) {
 				initRecordedScenarios(t, sc)
 				initVisitorClockScenarios(t, sc)
 				initTravellerScreenScenarios(t, sc)
+				initLastPrivacySeamsScenarios(t, sc)
 			}()
 		},
 		Options: &godog.Options{
