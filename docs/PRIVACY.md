@@ -55,8 +55,9 @@ as a choice. `features/old_photo_without_place.feature` states it.
 
 - **Ticked** — the published point is snapped to the 0.01° grid and the
   accuracy is dropped. If it falls in a `precision: "fuzzed"` checkpoint's
-  cell the post is stored as that checkpoint's snapped point and the popup
-  says *near <checkpoint>*; anywhere else — a friend's driveway, somewhere
+  cell the post is stored as that checkpoint's snapped point, filed on that
+  checkpoint's leg whatever leg the form picked, and the popup says
+  *near <checkpoint>*; anywhere else — a friend's driveway, somewhere
   with no checkpoint at all — it is a nameless cell.
 - **Unticked** — the exact point and its accuracy are stored. At a private
   place (inside or within 1 km of a fuzzed checkpoint) unticking is not

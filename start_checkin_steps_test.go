@@ -34,6 +34,7 @@ type scWorld struct {
 	phoneAt     *[2]float64 // where the phone reports it is, when not at B
 	startSource string      // the start form's position choice; empty sends none
 	phoneAcc    string      // the phone's reported accuracy in metres; empty sends none
+	kind        string      // the post's kind; empty sends "photo"
 }
 
 const stopsLng = -100.0
@@ -106,6 +107,10 @@ func initStartCheckinScenarios(sc *godog.ScenarioContext, p *postWorld) *scWorld
 		return nil
 	})
 	sc.Step(`^kris posts that photo$`, func() error { return s.send(-1, true, s.phone) })
+	sc.Step(`^kris posts that photo as a (\w+)$`, func(kind string) error {
+		s.kind = kind
+		return s.send(-1, true, s.phone)
+	})
 	sc.Step(`^kris posts a text-only note$`, s.sendNote)
 	sc.Step(`^the note was saved$`, func() error {
 		if p.last.Code != http.StatusSeeOther || strings.Contains(p.last.Header().Get("Location"), "error=") {
@@ -231,8 +236,8 @@ func initStartCheckinScenarios(sc *godog.ScenarioContext, p *postWorld) *scWorld
 		}
 		return nil
 	})
-	sc.Step(`^the notice says it was posted as a photo and names B as next$`, func() error {
-		return s.noticeHas("Posted as a photo; next stop " + p.cps[1].Name)
+	sc.Step(`^the notice says it was posted as a (\w+) and names B as next$`, func(kind string) error {
+		return s.noticeHas("Posted as a " + kind + "; next stop " + p.cps[1].Name)
 	})
 	sc.Step(`^the notice says C was reached and B was missed$`, func() error {
 		return s.noticeHas("Reached "+p.cps[2].Name, "missed "+p.cps[1].Name)
@@ -380,7 +385,11 @@ func (s *scWorld) send(i int, withPhoto, withPhone bool) error {
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
 	_ = mw.WriteField("leg_id", strconv.FormatInt(p.cps[0].LegID, 10))
-	_ = mw.WriteField("kind", "photo")
+	kind := "photo"
+	if s.kind != "" {
+		kind = s.kind
+	}
+	_ = mw.WriteField("kind", kind)
 	if i >= 0 {
 		_ = mw.WriteField("milestone_id", strconv.FormatInt(p.cps[i].ID, 10))
 	}

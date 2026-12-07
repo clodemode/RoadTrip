@@ -2111,7 +2111,11 @@ func (a *App) checkInFromPhoto(r *http.Request, legs []Leg, post *Post, photo *P
 		return "Posted; still at the start", nil
 	}
 	if best < 0 {
-		return fmt.Sprintf("Posted as a photo; next stop %s, %d km", open[0].Name,
+		kind := post.Kind
+		if !validKind(kind) {
+			kind = "photo"
+		}
+		return fmt.Sprintf("Posted as a %s; next stop %s, %d km", kind, open[0].Name,
 			int(math.Round(haversineKm(v.lat, v.lng, open[0].Lat, open[0].Lng)))), nil
 	}
 	x := open[best]
@@ -2407,6 +2411,7 @@ type pinResult struct {
 	Source       string
 	AccuracyM    *float64
 	CheckpointID int64 // set when fuzzing moved the post into a checkpoint's cell
+	LegID        int64 // that checkpoint's leg: the post is filed there too
 	Fuzzed       bool
 	Trail        bool // the pin came from the car's trail (old_photo.go)
 	// The point before it was fuzzed, kept privately so Unfuzz can restore it.
@@ -2564,7 +2569,7 @@ func resolvePin(in pinInput, cps []Checkpoint, precision string) pinResult {
 	if pc != nil {
 		// Name the place it belongs to, so the popup can say "near <name>" —
 		// and move the post onto that checkpoint, as the pre-toggle build did.
-		res.CheckpointID = fcp
+		res.CheckpointID, res.LegID = fcp, pc.LegID
 		res.Note += fmt.Sprintf(" → fuzzed to checkpoint %d (%s)", pc.Ord, pc.Name)
 		if precision == pinPrecisionExact {
 			res.Note += " (fuzz on)"
@@ -2595,6 +2600,11 @@ func (res pinResult) apply(p *Post) {
 	p.exactLat, p.exactLng, p.exactSource = res.ExactLat, res.ExactLng, res.ExactSource
 	if res.CheckpointID != 0 {
 		p.CheckpointID = res.CheckpointID
+		// The stop is the more specific fact, as a stop picked on the form
+		// already is: a post at a private stop is filed on that stop's leg.
+		if res.LegID != 0 {
+			p.LegID = res.LegID
+		}
 	}
 }
 
