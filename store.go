@@ -2686,6 +2686,22 @@ func (s *Store) refreshPlan(sd *seedData, prune bool, after func(*sql.Tx) error)
 	rows.Close()
 
 	for _, c := range sd.Checkpoints {
+		// An ETA is about the place it was made for. An open stop the plan
+		// gives a new name or leg keeps its row and id, so its unscored ETAs
+		// go now, before the check-in could score them against the new place.
+		var oldID, oldLeg int64
+		var oldName string
+		if err := tx.QueryRow(`SELECT c.id,c.leg_id,c.name FROM checkpoints c JOIN legs l ON l.id=c.leg_id
+		  WHERE l.ride_slug=? AND c.ord=? AND c.arrived_at='' AND c.skipped_at=''`, r.Slug, c.Ord).Scan(&oldID, &oldLeg, &oldName); err == nil {
+			if oldName != c.Name || oldLeg != legIDs[c.LegOrd] {
+				if _, err := tx.Exec(`DELETE FROM eta_predictions WHERE ride_slug=? AND checkpoint_id=? AND actual_arrival IS NULL`,
+					r.Slug, oldID); err != nil {
+					return n, fmt.Errorf("drop stale ETAs of checkpoint %d: %w", c.Ord, err)
+				}
+			}
+		} else if err != sql.ErrNoRows {
+			return n, fmt.Errorf("read checkpoint %d: %w", c.Ord, err)
+		}
 		res, err := tx.Exec(`UPDATE checkpoints SET leg_id=?,name=?,label=?,lat=?,lng=?,tz=?,precision=?,
 		  is_terminal=?,planned_arrive=?,planned_depart=?
 		  WHERE arrived_at='' AND skipped_at='' AND id IN (

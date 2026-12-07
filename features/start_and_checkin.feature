@@ -80,6 +80,15 @@ Feature: Start the drive, then every photo checks in wherever the car got to
     And B is still not arrived at
     And the notice says it was posted as a photo and names B as next
 
+  Scenario: A meal near no stop is posted as a meal, not as a photo
+    # The notice named every post a photo, whatever kind it was (simulated
+    # drive, 2026-11-08: "Posted as a photo" on a Meal).
+    Given the drive has started at A
+    And a photo taken at 10:42 with its GPS 30 km from every stop
+    When kris posts that photo as a meal
+    Then the post exists
+    And the notice says it was posted as a meal and names B as next
+
   Scenario: A photo with no position is just a photo
     Given the drive has started at A
     And a photo with no GPS of its own
