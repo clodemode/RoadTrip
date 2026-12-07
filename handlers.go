@@ -1392,7 +1392,7 @@ func (a *App) legPage(w http.ResponseWriter, r *http.Request) {
 		navLegID = dl.ID
 	}
 	seen := a.withTrail(rv.Ride.Slug, posts)
-	legDesc := "Day " + strconv.Itoa(legIndex(rv.Legs, leg)+1) + " of " + rv.Ride.Name + ": " + leg.Name
+	legDesc := "Day " + strconv.Itoa(leg.Day) + " of " + rv.Ride.Name + ": " + leg.Name
 	if leg.EstMiles > 0 {
 		legDesc += ", about " + thousands(int(math.Round(leg.EstMiles))) + " miles"
 	}

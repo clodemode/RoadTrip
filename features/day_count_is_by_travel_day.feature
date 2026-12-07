@@ -43,3 +43,18 @@ Feature: The driver screen counts travel days, not legs
     When the driver screen is drawn on December 8
     Then the driver screen reads "Day 3 of 4"
     And the home page badge reads "Day 3 of 4"
+
+  # Kris, 2026-12-07 on the Cabarete trip: "the d1, d2 designations are a
+  # total mess. d1 was both flights, d2 is a full day". The d-number on a leg
+  # chip, a day's-end mark and a leg page is the calendar day, never the
+  # leg's place in the list.
+  Scenario: The legs of one travel day all carry that day's d-number
+    Given a flying trip out on December 6 in four legs and home on December 14 in one
+    When the ride page marks are drawn
+    Then the legs read "d1, d1, d1, d1, d9"
+    And the stop "Corvo Bay" is marked "d1"
+
+  Scenario: A road trip with one leg a day keeps d1, d2, d3, d4
+    Given a road trip of 4 legs on 4 days in a row from December 6
+    When the ride page marks are drawn
+    Then the legs read "d1, d2, d3, d4"

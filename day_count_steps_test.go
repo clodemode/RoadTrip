@@ -149,6 +149,40 @@ func initDayCountScenarios(sc *godog.ScenarioContext) {
 		}
 		return nil
 	})
+	sc.Step(`^the ride page marks are drawn$`, func() error {
+		// A day's last stop ends the day, as a trip document marks it.
+		for i := range w.legs {
+			last := i+1 == len(w.legs) || w.legs[i+1].Date != w.legs[i].Date
+			if cps := w.legs[i].Checkpoints; last && len(cps) > 0 {
+				cps[len(cps)-1].IsTerminal = true
+			}
+		}
+		markCheckpoints(w.legs)
+		return nil
+	})
+	sc.Step(`^the legs read "([^"]*)"$`, func(want string) error {
+		got := make([]string, len(w.legs))
+		for i, l := range w.legs {
+			got[i] = "d" + strconv.Itoa(l.Day)
+		}
+		if g := strings.Join(got, ", "); g != want {
+			return fmt.Errorf("the legs read %q, want %q", g, want)
+		}
+		return nil
+	})
+	sc.Step(`^the stop "([^"]*)" is marked "([^"]*)"$`, func(name, want string) error {
+		for _, l := range w.legs {
+			for _, c := range l.Checkpoints {
+				if c.Name == name && c.IsTerminal {
+					if c.Mark != want {
+						return fmt.Errorf("%s is marked %q, want %q", name, c.Mark, want)
+					}
+					return nil
+				}
+			}
+		}
+		return fmt.Errorf("no day's-end stop named %q", name)
+	})
 	sc.Step(`^the driver screen's next stop is "([^"]*)"$`, func(name string) error {
 		if !w.hud.HasNext || w.hud.NextName != name {
 			return fmt.Errorf("next stop %q (has_next %v), want %q", w.hud.NextName, w.hud.HasNext, name)
