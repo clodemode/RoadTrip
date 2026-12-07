@@ -160,6 +160,17 @@ func (a *App) chrome(r *http.Request, name string, data map[string]any, authed, 
 			data["RideStateLabel"] = "Active, simulation"
 		}
 	}
+	// The badge sits under the name of the trip on the page. When the
+	// trip-keeper or a visitor looks at another trip with ?ride= (lookingAt),
+	// it describes that trip, never the state of the one the site shows.
+	if la, ok := data["LookingAt"].(rideChoice); ok {
+		switch la.When {
+		case whenNext:
+			data["RideState"], data["RideStateLabel"] = "planning", "Next"
+		case whenPast:
+			data["RideState"], data["RideStateLabel"] = "finished", "Past"
+		}
+	}
 	chesterOn, _ := data["ChesterOn"].(bool)
 	// A flying trip's /driver is the Traveller screen: the masthead, the
 	// breadcrumb and the title say so, and its music card is Island Vibes.

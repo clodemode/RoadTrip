@@ -16,6 +16,7 @@ Feature: The Ride page picks a past, current or next trip; visitors see current 
   Scenario: A visitor reads a past trip without changing the site
     When a ride picker visitor opens "/?ride=kingston-run"
     Then the ride picker page says it is a past trip named "Kingston Run"
+    And the ride picker masthead reads "Past", not Active
     And the ride picker page links its legs on "kingston-run"
     And the site still shows "Hill Loop" to a ride picker visitor
 
@@ -30,6 +31,7 @@ Feature: The Ride page picks a past, current or next trip; visitors see current 
     When the ride picker keeper opens "/?ride=waco-day"
     Then the ride picker page says it is the next trip named "Waco Day"
     And the ride picker page carries no driver tools
+    And the ride picker masthead reads "Next", not Active
 
   Scenario: The trip-keeper switches the trip the site shows from the Driver page
     When the ride picker keeper opens "/driver?embed=1"

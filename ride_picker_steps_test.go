@@ -108,6 +108,18 @@ func initRidePickerScenarios(t *testing.T, sc *godog.ScenarioContext) {
 		}
 		return nil
 	})
+	sc.Step(`^the ride picker masthead reads "([^"]*)", not Active$`, func(want string) error {
+		i := strings.Index(page, `class="ride-state"`)
+		if i < 0 {
+			return fmt.Errorf("the page has no ride-state badge")
+		}
+		badge := page[i : i+strings.Index(page[i:], "</span>")]
+		label := badge[strings.LastIndex(badge, ">")+1:]
+		if strings.TrimSpace(label) != want || strings.Contains(badge, `data-state="active"`) {
+			return fmt.Errorf("masthead badge %q, want %q and not active", badge, want)
+		}
+		return nil
+	})
 	sc.Step(`^the ride picker page carries no driver tools$`, func() error {
 		if strings.Contains(page, `href="/driver/post"`) {
 			return fmt.Errorf("a looked-at trip offered the post form")

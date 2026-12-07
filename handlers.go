@@ -193,8 +193,8 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("POST /driver/logout", a.logout)
 	mux.Handle("GET /driver", a.requireAuth(a.driverHome))
 	mux.Handle("GET /driver/hud.json", a.requireAuth(a.hudJSON)) // gates itself: FreeLance has no ride
-	mux.Handle("POST /driver/telemetry", a.requireAuth(a.telemetry))
-	mux.Handle("GET /driver/eta.json", a.requireAuth(a.etaJSON)) // every ETA shown, scored at arrival
+	mux.Handle("POST /driver/telemetry", a.requireRide(a.telemetry))
+	mux.Handle("GET /driver/eta.json", a.requireRide(a.etaJSON)) // every ETA shown, scored at arrival
 	// The simulated drive: one server-held position per signed-in user (sim.go).
 	mux.Handle("POST /driver/sim/start", a.requireAuth(a.simStart))
 	mux.Handle("POST /driver/sim/stop", a.requireAuth(a.simStop))
@@ -284,7 +284,7 @@ func (a *App) routes() http.Handler {
 	mux.Handle("POST /driver/pin", a.requireRide(a.dropPin))
 	mux.Handle("POST /driver/pin/{id}/delete", a.requireRide(a.pinDelete))
 	mux.Handle("POST /driver/maps", a.requireAuth(a.setMapsApp))
-	mux.Handle("GET /chester/preferences", a.requireAuth(a.chesterPreferencesJSON))
+	mux.Handle("GET /chester/preferences", a.requireRide(a.chesterPreferencesJSON))
 	mux.Handle("POST /chester/preferences", a.requireRide(a.chesterPreferences))
 	mux.Handle("GET /driver/chester/memory", a.requireAuth(a.chesterMemoryPage))
 	mux.Handle("POST /driver/chester/memory/clear", a.requireAuth(a.chesterMemoryClear))
