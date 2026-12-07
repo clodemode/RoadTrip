@@ -3,7 +3,8 @@
 // Read by continuous_node_test.go; handy by hand:
 //   echo '{"tracks":4,"actions":[{"do":"open","album":42}]}' | node jstest/continuous_harness.mjs
 // Input: {tracks, actions, fetchMode: ok|cors|expired|hang, ceiling, bytes}.
-// Actions: open, frameTap, frameLoad{path,search,hash}, ended{times}, pause, signOut, settle.
+// Actions: open, frameTap, frameLoad{path,search,hash}, ended{times}, pause, signOut, settle,
+// wait{ms} (virtual time: see the fake clock below).
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
@@ -69,15 +70,25 @@ async function fetchImpl(url, opts) {
   } finally { inflight--; }
 }
 let n = 0;
+// A FAKE CLOCK for the watchdog scenarios (any input with a "wait" action):
+// the player's timers and Date.now run on virtual time, and "wait" advances it,
+// firing each timer that comes due in order. On real time the shortened
+// watchdog raced the scheduler and failed under a loaded gate (2026-12-06).
+const fake = (input.actions || []).some((a) => a.do === 'wait');
+const clock = { now: 0, base: Date.now(), seq: 0, timers: [] };
+const vSetTimeout = (fn, ms, ...args) => { const id = ++clock.seq; clock.timers.push({ id, at: clock.now + Math.max(0, Number(ms) || 0), fn, args }); return id; };
+const vClearTimeout = (id) => { clock.timers = clock.timers.filter((t) => t.id !== id); };
+class VDate extends Date { constructor(...a) { if (a.length) super(...a); else super(clock.base + clock.now); } static now() { return clock.base + clock.now; } }
 const ctx = { console: { log: (...a) => out.logs.push(a.join(' ')), warn: (...a) => out.logs.push(a.join(' ')) },
   document: { getElementById: (id) => els[id] || null, addEventListener() {}, querySelectorAll: () => [], title: '' },
   navigator: {}, history: { replaceState: (a, b, u) => out.history.push(u) },
   location: { pathname: '/plan', search: '', hash: '' },
-  fetch: fetchImpl, setTimeout, clearTimeout, setInterval: () => 1, Blob, Promise, JSON, Math, Object, Array, Number, String, encodeURIComponent, queueMicrotask, Uint8Array,
+  fetch: fetchImpl, setTimeout: fake ? vSetTimeout : setTimeout, clearTimeout: fake ? vClearTimeout : clearTimeout, setInterval: () => 1, Blob, Promise, JSON, Math, Object, Array, Number, String, encodeURIComponent, queueMicrotask, Uint8Array,
   URL: { createObjectURL: (b) => { const u = 'blob:test/' + (++n); out.created.push({ url: u, type: b.type, size: b.size, idx: last.idx, album: last.album }); return u; },
     revokeObjectURL: (u) => { const st = ctx.window.RTPlayer._state(); const c = out.created.findIndex((x) => x.url === u); out.revoked.push({ url: u, created: c, idx: out.created[c].idx, cur: st.cur, held: st.held }); } } };
 ctx.window = ctx; ctx.addEventListener = () => {};
 ctx.RTDriveTracks = () => Promise.resolve();
+if (fake) ctx.Date = VDate;
 vm.createContext(ctx);
 vm.runInContext(readFileSync(new URL('../static/js/player.js', import.meta.url), 'utf8'), ctx);
 const P = ctx.RTPlayer;
@@ -102,7 +113,21 @@ for (const a of input.actions || []) {
   else if (a.do === 'pause') { out.statePosts = 0; els['rt-play'].fire('click'); await settle(); }
   else if (a.do === 'signOut') { out.statePosts = 0; P.stop(); await settle(); }
   else if (a.do === 'settle') await settle();
-  else if (a.do === 'wait') { await new Promise((r) => setTimeout(r, a.ms)); await settle(); }
+  else if (a.do === 'wait') {
+    // Advance virtual time by a.ms, firing every timer that falls due, in order.
+    const end = clock.now + a.ms;
+    await settle();
+    for (;;) {
+      const due = clock.timers.filter((t) => t.at <= end).sort((x, y) => x.at - y.at || x.id - y.id)[0];
+      if (!due) break;
+      clock.timers = clock.timers.filter((t) => t !== due);
+      clock.now = due.at;
+      due.fn(...due.args);
+      await settle();
+    }
+    clock.now = end;
+    await settle();
+  }
   else if (a.do === 'play') { out.events.length = 0; els['rt-play'].fire('click'); out.syncEvents = out.events.slice(); await settle(); }
   else if (a.do === 'audio') { audio.fire(a.event); await settle(); }
 }

@@ -114,3 +114,31 @@ Feature: A ride can be private, and a visitor sees nothing of it
   Scenario: A trip document with a visibility that is neither public nor private is refused whole
     When the trip-keeper pushes a ride whose visibility is "secret"
     Then the push is refused with a 400
+
+  # todo: todo-roadtrip-ride-visibility-has-no-control-on-the-plan-or-driver-page-it-is-curl-only
+  # A ride's visibility used to be set only by the trip document or by curl;
+  # from a phone the trip-keeper could neither see nor change it. The trip
+  # switch on /plan and /driver now marks a private trip, and offers one
+  # button for the trip the site shows that names that trip.
+  Scenario: The trip-keeper's trip switch marks the private trip, and only that one
+    When the private ride keeper opens "/plan"
+    Then the trip switch marks "Hidden Cove Escape" private
+    And the trip switch does not mark "Pine Ridge Loop" private
+
+  Scenario: The trip-keeper opens the shown trip from the Plan page with a button that names it
+    When the private ride keeper opens "/plan"
+    Then the trip switch offers "Make Hidden Cove Escape public"
+    When the trip-keeper presses "Make Hidden Cove Escape public" on "/plan"
+    Then the keeper is sent back to "/plan"
+    When the private ride keeper opens "/driver/rides.json"
+    Then the rides list says "hidden-cove-escape" is "public" and "pine-ridge-loop" is "public"
+
+  Scenario: The trip-keeper makes the shown trip private again from the driver screen
+    Given the trip-keeper made the shown trip public
+    When the private ride keeper opens "/driver"
+    Then the trip switch offers "Make Hidden Cove Escape private"
+
+  Scenario: A visitor's Plan page carries neither the mark nor the control
+    When a private ride visitor opens "/plan"
+    Then the answer does not name "Make "
+    And the answer does not name "🔒"

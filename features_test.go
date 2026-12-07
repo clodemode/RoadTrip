@@ -35,6 +35,8 @@ func TestFeatures(t *testing.T) {
 				initDayBadgeScenarios(sc)
 				initDayCountScenarios(sc)
 				initLegStartZoneScenarios(t, sc)
+				initPrivateSnapLegScenarios(t, sc)
+				initETAPlanChangeScenarios(t, sc)
 				initDriveTracksScenarios(t, sc)
 				initStartButtonScenarios(sc)
 				initRoadtracksPlayerScenarios(t, sc)

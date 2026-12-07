@@ -206,6 +206,67 @@ func initPrivateRideScenarios(t *testing.T, sc *godog.ScenarioContext) {
 		}
 		return namesNothing()
 	})
+	// The trip switch is the <select id="trip-switch-slug"> on /plan and
+	// /driver; its private mark is "🔒 private" on the option's own line.
+	switchOption := func(name string) (string, error) {
+		body := rec.Body.String()
+		i := strings.Index(body, `id="trip-switch-slug"`)
+		if i < 0 {
+			return "", fmt.Errorf("the answer (%d) carries no trip switch", rec.Code)
+		}
+		sel := body[i:]
+		if j := strings.Index(sel, "</select>"); j >= 0 {
+			sel = sel[:j]
+		}
+		for _, opt := range strings.Split(sel, "<option") {
+			if strings.Contains(opt, ">"+name) {
+				return opt, nil
+			}
+		}
+		return "", fmt.Errorf("the trip switch has no option for %q", name)
+	}
+	sc.Step(`^the trip switch marks "([^"]*)" private$`, func(name string) error {
+		opt, err := switchOption(name)
+		if err != nil {
+			return err
+		}
+		if !strings.Contains(opt, "🔒 private") {
+			return fmt.Errorf("the option for %q is not marked private: %s", name, opt)
+		}
+		return nil
+	})
+	sc.Step(`^the trip switch does not mark "([^"]*)" private$`, func(name string) error {
+		opt, err := switchOption(name)
+		if err != nil {
+			return err
+		}
+		if strings.Contains(opt, "private") {
+			return fmt.Errorf("the option for %q is marked private: %s", name, opt)
+		}
+		return nil
+	})
+	sc.Step(`^the trip switch offers "([^"]*)"$`, func(label string) error {
+		body := rec.Body.String()
+		if !strings.Contains(body, `action="/driver/ride/`+hidden+`/visibility"`) || !strings.Contains(body, ">"+label+"</button>") {
+			return fmt.Errorf("the answer (%d) offers no button %q posting to the shown trip's visibility", rec.Code, label)
+		}
+		return nil
+	})
+	sc.Step(`^the trip-keeper presses "Make [^"]* (public|private)" on "([^"]*)"$`, func(v, back string) {
+		rec = doAs(t, app, kris, "POST", "/driver/ride/"+hidden+"/visibility", url.Values{"visibility": {v}, "back": {back}})
+	})
+	sc.Step(`^the keeper is sent back to "([^"]*)"$`, func(p string) error {
+		if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != p {
+			return fmt.Errorf("answered %d to %q, want 303 to %q: %s", rec.Code, rec.Header().Get("Location"), p, rec.Body)
+		}
+		return nil
+	})
+	sc.Step(`^the trip-keeper made the shown trip public$`, func() error {
+		if w := doAs(t, app, kris, "POST", "/driver/ride/"+hidden+"/visibility", url.Values{"visibility": {"public"}}); w.Code != 200 {
+			return fmt.Errorf("making it public answered %d", w.Code)
+		}
+		return nil
+	})
 	sc.Step(`^the rides list says "([^"]*)" is "([^"]*)" and "([^"]*)" is "([^"]*)"$`, func(s1, v1, s2, v2 string) error {
 		var doc struct {
 			Rides []struct {
