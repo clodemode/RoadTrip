@@ -549,7 +549,10 @@ func (a *App) freeHUD(ctx context.Context, user string, st freeState, lat, lng *
 	left, _ := remainingKm(rt.Points, *lat, *lng)
 	v.State, v.CanPicks = "ok", true
 	v.Miles = hudMiles(left * kmToMi)
-	v.ETA = aboutClock(rt.Arrival, rt.Arrival.Location())
+	// The router's arrival is never shown sooner than a car could drive the
+	// distance left, the same floor the planned-trip HUD uses.
+	arrive := notBeforeRoadLimit(a.todayNow(), rt.Arrival, left)
+	v.ETA = aboutClock(arrive, rt.Arrival.Location())
 	if rt.DelayS >= 60 {
 		v.Delay = fmt.Sprintf("includes about %d min of traffic", int(math.Round(rt.DelayS/60)))
 	}

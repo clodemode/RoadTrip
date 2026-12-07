@@ -24,6 +24,9 @@ type etaWorld struct {
 	hud  hudView
 	pred time.Time
 	rv   *rideView
+	// destClock is the time the Destined steps run at, on the stub route's
+	// day (2026-11-07, -06:00); zero means noon that day.
+	destClock time.Time
 }
 
 func initEtaScenarios(t *testing.T, sc *godog.ScenarioContext, sim *simWorld) {
@@ -68,6 +71,29 @@ func initEtaScenarios(t *testing.T, sc *godog.ScenarioContext, sim *simWorld) {
 	sc.Step(`^it states the share of predictions within ten minutes$`, e.ledgerShare)
 	sc.Step(`^a Destined route whose arrival is (\d+:\d+ [AP]M)$`, e.destinedArrival)
 	sc.Step(`^the Destined view shows "([^"]*)"$`, e.destinedShows)
+	sc.Step(`^the clock reads (\d+:\d+ [AP]M) on the Destined route's day$`, func(clock string) error {
+		at, err := destinedDay(clock)
+		e.destClock = at
+		return err
+	})
+	sc.Step(`^the Destined view's arrival is not before (\d+:\d+ [AP]M)$`, func(clock string) error {
+		if e.hud.Free == nil {
+			return fmt.Errorf("no Destined view")
+		}
+		eta := strings.TrimPrefix(e.hud.Free.ETA, "about ")
+		if i := strings.LastIndex(eta, "M"); i > 0 {
+			eta = eta[:i+1]
+		}
+		got, err := time.Parse("3:04 PM", eta)
+		if err != nil {
+			return fmt.Errorf("Destined ETA %q: %v", e.hud.Free.ETA, err)
+		}
+		floor, _ := time.Parse("3:04 PM", clock)
+		if got.Before(floor) {
+			return fmt.Errorf("Destined ETA %q is before %s", e.hud.Free.ETA, clock)
+		}
+		return nil
+	})
 }
 
 func (e *etaWorld) ride() (*rideView, error) {
@@ -334,6 +360,11 @@ func (e *etaWorld) destinedArrival(clock string) error {
 	tt := newTT(e.t)
 	tt.routeBody = strings.Replace(routeOK, "15:40:00-06:00", tm.Format("15:04")+":00-06:00", 1)
 	app := e.sim.app
+	now := e.destClock
+	if now.IsZero() {
+		now, _ = destinedDay("12:00 PM")
+	}
+	app.clockFn = func() time.Time { return now }
 	app.free = newFreeSvc(ttKey)
 	app.free.ttBase = tt.srv.URL
 	nws := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(`{"features":[]}`)) }))
@@ -353,4 +384,13 @@ func (e *etaWorld) destinedShows(want string) error {
 		return fmt.Errorf("Destined view ETA is %+v", e.hud.Free)
 	}
 	return nil
+}
+
+// destinedDay is clock on the stub route's day, 2026-11-07 at -06:00.
+func destinedDay(clock string) (time.Time, error) {
+	tm, err := time.Parse("3:04 PM", clock)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return time.Date(2026, 11, 7, tm.Hour(), tm.Minute(), 0, 0, time.FixedZone("", -6*3600)), nil
 }
