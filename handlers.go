@@ -607,7 +607,15 @@ func (a *App) render(w http.ResponseWriter, r *http.Request, name string, data m
 	// the pages a trip is chosen from (ridepick.go). The Ride page carries the
 	// look-at picker instead, for everyone.
 	if a.auth.IsAdmin(r) && (name == "plan.html" || name == "driver.html") {
-		data["TripSwitch"] = a.tripSwitch()
+		sw := a.tripSwitch()
+		data["TripSwitch"] = sw
+		back := "/plan"
+		if name == "driver.html" {
+			back = "/driver"
+		}
+		if tv := shownTripVisibility(sw, back); tv != nil {
+			data["TripVisibility"] = tv
+		}
 	}
 	// Stops the driver cannot navigate to say so on the Plan page and the
 	// driver screen, to the signed-in driver only (navigable.go).

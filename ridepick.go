@@ -45,6 +45,9 @@ type rideChoice struct {
 	When     string // past | current | next
 	Current  bool   // the trip the site shows
 	Selected bool   // the trip this page is drawn from
+	// Private is set on the trip-keeper's switch only (tripSwitch): the
+	// look-at picker a visitor sees never carries it.
+	Private bool
 }
 
 // rideGroup is one <optgroup>: Past, Current or Next, in that order.
@@ -156,8 +159,29 @@ func (a *App) tripSwitch() []rideGroup {
 	all := a.allRideChoices()
 	for i := range all {
 		all[i].Selected = all[i].Current
+		all[i].Private = a.ridePrivate(all[i].Slug)
 	}
 	return groupRides(all)
+}
+
+// tripVisibility is the one control beside the trip switch: the trip the site
+// shows, whether it is private, and the page to come back to. The button names
+// the trip, so a tap never opens a ride without saying which.
+type tripVisibility struct {
+	Slug, Name string
+	Private    bool
+	Back       string
+}
+
+func shownTripVisibility(groups []rideGroup, back string) *tripVisibility {
+	for _, g := range groups {
+		for _, c := range g.Choices {
+			if c.Current {
+				return &tripVisibility{Slug: c.Slug, Name: c.Name, Private: c.Private, Back: back}
+			}
+		}
+	}
+	return nil
 }
 
 func groupRides(cs []rideChoice) []rideGroup {
