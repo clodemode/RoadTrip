@@ -636,4 +636,3 @@ func (w *auditWorld) photoPosts(n int) error {
 	}
 	return nil
 }
-
