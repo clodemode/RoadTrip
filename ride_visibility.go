@@ -164,6 +164,13 @@ func (a *App) rideVisibilitySet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	log.Printf("ride %s is now %s", slug, v)
+	// The trip switch's form names the page it came from; only the two pages
+	// that carry the switch are accepted, so the field is never a redirect to
+	// anywhere else. Without it the answer stays JSON, as curl expects.
+	if back := r.PostFormValue("back"); back == "/plan" || back == "/driver" {
+		http.Redirect(w, r, back, http.StatusSeeOther)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "slug": slug, "visibility": v})
 }
 
