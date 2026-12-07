@@ -232,7 +232,7 @@ func toRGBA(src image.Image) *image.RGBA {
 // Memory discipline — this is the one request that can kill the machine
 // (2026-09-02 00:49Z: a phone photo OOM-killed the 256 MB VM, anon-rss 158 MB,
 // four posts lost). The upload never lives in memory: it streams to a temp
-// file beside the media dir while being hashed and size-capped; EXIF and
+// file in DATA_DIR/tmp while being hashed and size-capped; EXIF and
 // image.DecodeConfig read from that file; the pixel count is checked against
 // maxMegapixels BEFORE the one jpeg.Decode; the thumbnail is derived from
 // that single decode; and both images are dropped before the DB write, with
@@ -242,7 +242,13 @@ func (a *App) savePhoto(r io.Reader, loc *time.Location) (*Photo, error) {
 	if err := os.MkdirAll(a.mediaDir, 0o755); err != nil {
 		return nil, err
 	}
-	tmp, err := os.CreateTemp(a.mediaDir, ".upload-*")
+	// The upload stages in DATA_DIR/tmp, on the same volume so the rename
+	// below stays atomic, and never in the media folder the site serves.
+	stage := filepath.Join(a.dataDir, "tmp")
+	if err := os.MkdirAll(stage, 0o755); err != nil {
+		return nil, err
+	}
+	tmp, err := os.CreateTemp(stage, ".upload-*")
 	if err != nil {
 		return nil, err
 	}
