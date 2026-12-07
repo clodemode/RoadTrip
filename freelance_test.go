@@ -178,6 +178,9 @@ func TestFreeModeIsTripByDefaultPerUserAndLeavesThePlanAlone(t *testing.T) {
 func TestFreeDestinedHUDGivesDistanceETAWazeAndHazardsAlongTheRoute(t *testing.T) {
 	tt := newTT(t)
 	app, c := freeApp(t, tt)
+	// The stub's route arrives at 3:40 PM on 2026-11-07 (-06:00); read it
+	// from before then, or the road-limit floor rightly moves it to now.
+	app.clockFn = func() time.Time { return time.Date(2026, 11, 7, 15, 0, 0, 0, time.FixedZone("", -6*3600)) }
 	var pts []string
 	var mu sync.Mutex
 	nws := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -788,3 +788,6 @@ body.rt-shell { margin: 0; display: flex; flex-direction: column; height: 100dvh
 .today-row.state-past { opacity: .6; }
 .today-row.state-now, .today-row.state-next { border-left: 4px solid var(--rt-ok); padding-left: .5rem; }
 .today-detail { font-family: var(--bs-font-monospace); }
+
+/* A flagged post, signed in only: why it did not check in. Light, never a modal. */
+.post-flag { margin: .25rem 0; padding: .2rem .5rem; border-left: 3px solid #f59e0b; background: #fffbeb; color: #78350f; }

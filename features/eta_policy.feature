@@ -50,3 +50,11 @@ Feature: ETA only while driving, in round minutes, and scored
   Scenario: A FreeLance arrival is rounded the same way
     Given a Destined route whose arrival is 4:37 PM
     Then the Destined view shows "about 4:35 PM"
+
+  Scenario: A FreeLance arrival is never sooner than the road allows
+    # Follow-up to RoadTrip PR 64: the Destined view showed the router's
+    # arrival as it came, so a stale or wrong one could promise the car
+    # somewhere sooner than a car can drive there.
+    Given the clock reads 3:00 PM on the Destined route's day
+    And a Destined route whose arrival is 2:30 PM
+    Then the Destined view's arrival is not before 3:00 PM

@@ -1491,6 +1491,24 @@ func (c postCard) CanFuzz() bool {
 	return c.Authed && !c.HideLocation && !c.PinFuzzed && c.Lat != nil && c.PinSource != pinNone
 }
 
+// FlagLines are the plain-words lines for what the check-in path flagged on
+// the post, in a fixed order. Rendered only under .Authed (base.html
+// post_card): the flags explain the trip-keeper's own data, never a visitor's.
+// A flagged post is never hidden; this only says why it did not check in.
+func (c postCard) FlagLines() []string {
+	var out []string
+	if hasFlag(c.Flag, flagOutOfStep) {
+		out = append(out, "Kept as out of step: the position could not be reached in the time, so nothing was checked in.")
+	}
+	if hasFlag(c.Flag, flagTimeFromPhone) {
+		out = append(out, "The photo's own time was in the future, so the phone's time was used.")
+	}
+	if hasFlag(c.Flag, flagFinishAsk) {
+		out = append(out, "Held near the finish: it would have skipped every stop left, so nothing was checked in. Check in at the finish by hand if the trip is over.")
+	}
+	return out
+}
+
 // PinLine is the signed-in-only account of one post's pin: what the photo
 // carried, and what the site actually published. It exists because the app
 // used to decide in silence — on 2026-09-02 Kris posted a photo that did have
