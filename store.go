@@ -126,6 +126,11 @@ type Leg struct {
 	// TZ is the zone the leg STARTS in — its first checkpoint's zone. Set at
 	// load. It decides what "today" means for this leg's day-of-trip badge.
 	TZ string `json:"tz"`
+	// Day is the leg's calendar day of the trip, 1-based (travelCalendar):
+	// every leg dated on the first travel day is day 1, however many there
+	// are. It is the d-number on a leg chip, a day's-end mark and a leg page,
+	// never Ord. Set by markCheckpoints; Ord when the trip has no calendar.
+	Day int `json:"day"`
 	// Filled by the handlers for page rendering.
 	Checkpoints []Checkpoint `json:"-"`
 	Sights      []Sight      `json:"-"`
@@ -2934,16 +2939,21 @@ func (s *Store) Rides() ([]RideCensus, error) {
 // markCheckpoints sets every checkpoint's Mark, walking the ride in order.
 // A ride of one leg is one day, so every point on it is a letter, the start
 // and the finish included. On a ride of several days a terminal checkpoint
-// carries its day as "d1", "d2"…; any other takes the next letter. A number
+// carries its calendar day (Leg.Day) as "d1", "d2"…, so two flights on one
+// day both end on that day's number; any other takes the next letter. A number
 // always carries its unit. Call it wherever legs are loaded for a page.
 func markCheckpoints(legs []Leg) {
+	cal := calendarOf(legs)
+	for i := range legs {
+		legs[i].Day = cal.day(legs[i].Date, legs[i].Ord)
+	}
 	n := 0
 	for i := range legs {
 		for j := range legs[i].Checkpoints {
 			c := &legs[i].Checkpoints[j]
 			c.IsStart = i == 0 && j == 0
 			if c.IsTerminal && len(legs) > 1 {
-				c.Mark = "d" + strconv.Itoa(legs[i].Ord)
+				c.Mark = "d" + strconv.Itoa(legs[i].Day)
 			} else {
 				c.Mark = letterMark(n)
 				n++
