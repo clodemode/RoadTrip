@@ -36,8 +36,8 @@ files it renders with.
 | `GET /route.geojson` | legs, checkpoints, pinned posts and driven tracks as GeoJSON (on the ride) |
 | `GET /driver` | the driver screen |
 | `GET /driver/hud.json` | what the driver screen shows, as data |
-| `POST /driver/telemetry` | the phone's reports about the page itself (no coordinates are kept) |
-| `GET /driver/eta.json` | every ETA shown, scored against the arrival |
+| `POST /driver/telemetry` | the phone's reports about the page itself (no coordinates are kept) (on the ride) |
+| `GET /driver/eta.json` | every ETA shown, scored against the arrival (on the ride) |
 | `GET /driver/post`, `POST /driver/post` | the post form (on the ride) |
 | `GET /driver/post/{id}/edit`, `POST /driver/post/{id}/edit` | edit a post's kind, leg, checkpoint, zone, time and words |
 | `POST /driver/post/{id}/pin` | choose a post's pin source again |
@@ -69,7 +69,7 @@ files it renders with.
 | `POST /driver/sim/start`, `POST /driver/sim/stop`, `GET /driver/sim.json` | the simulated drive; start is a 404 unless `SIM_ALLOWED=1` |
 | `GET /driver/melt.json` | the event log, when `MELT_FILE` is set; admins only |
 | `GET /chester`, `POST /chester/ask` | the trip helper (see [Chester](CHESTER.md)) |
-| `GET /chester/preferences`, `POST /chester/preferences` | the traveller's standing preferences |
+| `GET /chester/preferences`, `POST /chester/preferences` | the traveller's standing preferences (on the ride) |
 | `GET /driver/chester/memory`, `POST /driver/chester/memory/clear` | what Chester remembers about the signed-in traveller's tastes, and clearing it |
 | `GET /driver/chester/log`, `GET /driver/chester/log.json`, `POST /driver/chester/log/{id}` | every question, its cost, and the verdict on it |
 

@@ -149,6 +149,17 @@ func initAuditSecurityScenarios(t *testing.T, sc *godog.ScenarioContext) *auditW
 		}
 		return nil
 	}
+	sc.Step(`^driver carl is assigned to no ride$`, func() error {
+		w.users["carl"] = asUser(t, w.app, "carl", roleEditor)
+		return w.app.auth.users.setRides("carl", []string{})
+	})
+	sc.Step(`^carl sends "([^"]*)" to "([^"]*)"$`, func(method, addr string) error {
+		w.rec = doAs(t, w.app, w.users["carl"], method, addr, nil)
+		return nil
+	})
+	sc.Step(`^ann sending "([^"]*)" to "([^"]*)" is not refused$`, func(method, addr string) error {
+		return notRefused(doAs(t, w.app, w.users["ann"], method, addr, nil), "ann")
+	})
 	sc.Step(`^the push token sending "([^"]*)" to "([^"]*)" is not refused$`, func(method, addr string) error {
 		return notRefused(send(t, w.app, method, addr, testToken, "", nil), "the push token")
 	})

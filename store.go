@@ -123,8 +123,8 @@ type Leg struct {
 	// Caveat is the trip document's warning for the leg (an entry rule, a
 	// pass that may close), shown under the route hint. Seed-owned.
 	Caveat string `json:"caveat,omitempty"`
-	// TZ is the zone the leg STARTS in — its first checkpoint's zone. Set at
-	// load. It decides what "today" means for this leg's day-of-trip badge.
+	// TZ is the zone the leg STARTS in: the previous leg's terminus, or the
+	// first leg's own first checkpoint (legOrigin). Set at load. It decides what "today" means for this leg's day-of-trip badge.
 	TZ string `json:"tz"`
 	// Day is the leg's calendar day of the trip, 1-based (travelCalendar):
 	// every leg dated on the first travel day is day 1, however many there
@@ -1148,7 +1148,8 @@ func scanLeg(sc interface{ Scan(...any) error }) (Leg, error) {
 }
 
 // Legs returns a ride's legs in order, each with its checkpoints and sights
-// attached and its TZ set from its first checkpoint.
+// attached and its TZ set to the zone it starts in (legOrigin: the previous
+// leg's terminus, or its own first checkpoint for the first leg).
 func (s *Store) Legs(rideSlug string) ([]Leg, error) {
 	rows, err := s.db.Query(`SELECT `+legCols+` FROM legs WHERE ride_slug=? ORDER BY ord`, rideSlug)
 	if err != nil {
@@ -1173,9 +1174,6 @@ func (s *Store) Legs(rideSlug string) ([]Leg, error) {
 			return nil, err
 		}
 		out[i].Checkpoints = cps
-		if len(cps) > 0 {
-			out[i].TZ = cps[0].TZ
-		}
 		sights, err := s.SightsByLeg(out[i].ID)
 		if err != nil {
 			return nil, err
@@ -1186,6 +1184,14 @@ func (s *Store) Legs(rideSlug string) ([]Leg, error) {
 			return nil, err
 		}
 		out[i].RoutingPoints = rps
+	}
+	// A leg owns the stops it arrives at; the stop it leaves from is the
+	// previous leg's terminus. Its zone is the zone it starts in, so set it
+	// once every leg holds its checkpoints.
+	for i := range out {
+		if c := legOrigin(out, i); c != nil && c.TZ != "" {
+			out[i].TZ = c.TZ
+		}
 	}
 	// The polylines leave through the same seam the checkpoints do: a vertex
 	// inside a private place's zone is replaced by that place's snapped point,

@@ -64,6 +64,22 @@ Feature: A driver's ride assignment holds on every write
       | POST   | /driver/private     |
       | GET    | /driver/rides.json  |
 
+  # todo: todo-roadtrip-audit-2026-11-16-sign-in-hardening-backslash-open-redirect-no-login-rate-limit-or-body-cap-sessions-cannot-be-revoked
+  # Three routes still asked only for a sign-in: the ETA record, the phone's
+  # telemetry and the read of Chester's preferences. Each is a ride's own
+  # business, so a driver assigned to no ride is refused it.
+  Scenario Outline: A driver assigned to no ride is refused a ride's ETAs, telemetry and Chester preferences
+    Given driver carl is assigned to no ride
+    When carl sends "<method>" to "<address>"
+    Then the site answers 403
+    And ann sending "<method>" to "<address>" is not refused
+
+    Examples:
+      | method | address              |
+      | GET    | /driver/eta.json     |
+      | POST   | /driver/telemetry    |
+      | GET    | /chester/preferences |
+
   # todo: todo-roadtrip-security-review-2026-12-01-cross-ride-write-keeper-lockout-no-body-size-cap
   # Security review, 2026-12-01: three writes still asked only for a sign-in.
   # A dropped pin and a track play each store a trail point on the ride the site
