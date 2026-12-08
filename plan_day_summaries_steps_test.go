@@ -1,7 +1,9 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"regexp"
 	"strings"
@@ -75,6 +77,62 @@ func initPlanDaySummaryScenarios(t *testing.T, sc *godog.ScenarioContext, m *mar
 		g := regexp.MustCompile(`(?s)<p class="plan-totals.*?</p>`).FindString(plan)
 		if txt := words(g); !strings.Contains(txt, want) {
 			return fmt.Errorf("the trip line reads %q, which lacks %q", txt, want)
+		}
+		return nil
+	})
+	var tap map[string]any
+	sc.Step(`^the pin of night (\d) is tapped on the Plan map$`, func(n int) error {
+		g := regexp.MustCompile(`(?s)<script>window\.PLAN = (.*?);</script>`).FindStringSubmatch(plan)
+		if g == nil {
+			return fmt.Errorf("the Plan page carries no window.PLAN")
+		}
+		var p any
+		if err := json.Unmarshal([]byte(g[1]), &p); err != nil {
+			return fmt.Errorf("window.PLAN is not JSON: %v", err)
+		}
+		o, err := runNode(t, "jstest/plan_harness.mjs", map[string]any{"plan": p, "tapPin": n})
+		if err != nil {
+			return err
+		}
+		if !strings.Contains(fmt.Sprint(o["pins"]), fmt.Sprint(n)) {
+			return fmt.Errorf("the Plan map drew no pin for night %d: pins %v", n, o["pins"])
+		}
+		tap = o
+		return nil
+	})
+	sc.Step(`^the Plan map is fitted to the road of day (\d) and no other day$`, func(n int) error {
+		if tap["fits"] != float64(1) {
+			return fmt.Errorf("the tap fitted the map %v times, want once", tap["fits"])
+		}
+		// The marks world's two days: the first ends at Belleville, the second at Toronto.
+		in := func(name string) bool {
+			c := mhTowns[name]
+			for _, q := range tap["focusPts"].([]any) {
+				ll := q.([]any)
+				if math.Abs(ll[0].(float64)-c[0]) < 1e-6 && math.Abs(ll[1].(float64)-c[1]) < 1e-6 {
+					return true
+				}
+			}
+			return false
+		}
+		want, other := "Napanee", "Cobourg"
+		if n == 2 {
+			want, other = other, want
+		}
+		if !in(want) || in(other) {
+			return fmt.Errorf("the map was fitted to %v: day %d's road has %s and not %s", tap["focusPts"], n, want, other)
+		}
+		return nil
+	})
+	sc.Step(`^the pin still opens its popup$`, func() error {
+		if tap["popup"] != true {
+			return fmt.Errorf("the tapped pin has no popup")
+		}
+		return nil
+	})
+	sc.Step(`^the button back to the whole trip is shown$`, func() error {
+		if tap["allHidden"] != false {
+			return fmt.Errorf("the whole-trip button is hidden after the tap")
 		}
 		return nil
 	})

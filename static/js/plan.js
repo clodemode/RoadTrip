@@ -196,7 +196,10 @@
               '<span class="day-pin-n">' + esc(c.name) + '</span>' }),
           keyboard: false, zIndexOffset: 600
         }).addTo(cpLayer).bindPopup('<div class="popup"><h3>d' + day + ' &middot; ' + esc(c.name) + '</h3>' +
-          '<p>Stop for the night</p><p class="muted">' + esc(dateOf[day]) + '</p>' + note + '</div>');
+          '<p>Stop for the night</p><p class="muted">' + esc(dateOf[day]) + '</p>' + note + '</div>')
+          /* The pin sits over its day's wide tap line, so it does what a tap
+             on that line or on the day's row does: the map goes to the day. */
+          .on('click', function () { zoomDay(day); });
       } else {
         L.circleMarker([c.lat, c.lng], { radius: 5, color: '#374151', weight: 2, fillColor: '#fff', fillOpacity: 1 })
           .addTo(cpLayer).bindPopup('<div class="popup"><h3>' + esc(c.name) + '</h3><p>' +

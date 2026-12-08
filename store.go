@@ -2962,8 +2962,10 @@ func (s *Store) Rides() ([]RideCensus, error) {
 // A ride of one leg is one day, so every point on it is a letter, the start
 // and the finish included. On a ride of several days a terminal checkpoint
 // carries its calendar day (Leg.Day) as "d1", "d2"…, so two flights on one
-// day both end on that day's number; any other takes the next letter. A number
-// always carries its unit. Call it wherever legs are loaded for a page.
+// day both end on that day's number; any other takes the next letter. The
+// start is a place the car leaves, never a day's end, so it takes a letter
+// even when its document flags it terminal. A number always carries its unit.
+// Call it wherever legs are loaded for a page.
 func markCheckpoints(legs []Leg) {
 	cal := calendarOf(legs)
 	for i := range legs {
@@ -2974,7 +2976,7 @@ func markCheckpoints(legs []Leg) {
 		for j := range legs[i].Checkpoints {
 			c := &legs[i].Checkpoints[j]
 			c.IsStart = i == 0 && j == 0
-			if c.IsTerminal && len(legs) > 1 {
+			if c.IsTerminal && !c.IsStart && len(legs) > 1 {
 				c.Mark = "d" + strconv.Itoa(legs[i].Day)
 			} else {
 				c.Mark = letterMark(n)
