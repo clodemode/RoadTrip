@@ -17,7 +17,7 @@ func TestMarkCheckpointsLettersForLandmarksNumbersForLegEnds(t *testing.T) {
 			got = append(got, c.Mark)
 		}
 	}
-	if want := "d1 A d1 B d2"; strings.Join(got, " ") != want {
+	if want := "A B d1 C d2"; strings.Join(got, " ") != want {
 		t.Fatalf("marks %q, want %q", strings.Join(got, " "), want)
 	}
 	if letterMark(0) != "A" || letterMark(25) != "Z" || letterMark(26) != "AA" || letterMark(27) != "AB" {

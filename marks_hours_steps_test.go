@@ -48,6 +48,8 @@ func initMarksScenarios(t *testing.T, sc *godog.ScenarioContext, sim *simWorld) 
 	})
 	sc.Step(`^the active trip is one day with stops (.+)$`, m.oneDayStops)
 	sc.Step(`^the active trip is two days$`, m.twoDays)
+	sc.Step(`^the active trip is two days and its document flags the start as a day's end$`, m.twoDaysTerminalStart)
+	sc.Step(`^the first stop is marked "([^"]*)"$`, m.firstMark)
 	sc.Step(`^the active trip is one day from Kingston to Toronto at 60 mph over 165 miles$`, m.kingstonToronto)
 	sc.Step(`^a known place sits on the planned line 60 miles from Kingston$`, m.placeAtSixty)
 	sc.Step(`^the active trip is one day whose line has no known place near its 1 hour point$`, m.kingstonToronto)
@@ -155,6 +157,21 @@ func (m *marksWorld) twoDays() error {
 		{town("Kingston", false), town("Napanee", false), town("Belleville", true)},
 		{town("Trenton", false), town("Cobourg", false), town("Toronto", true)},
 	}, 60, nil, nil)
+}
+
+func (m *marksWorld) twoDaysTerminalStart() error {
+	return m.push([][]mhStop{
+		{town("Kingston", true), town("Napanee", false), town("Belleville", true)},
+		{town("Trenton", false), town("Cobourg", false), town("Toronto", true)},
+	}, 60, nil, nil)
+}
+
+func (m *marksWorld) firstMark(want string) error {
+	got := submatches(reCPN, m.page)
+	if len(got) == 0 || got[0] != want {
+		return fmt.Errorf("the stops are marked %q, the first is not %q", got, want)
+	}
+	return nil
 }
 
 func (m *marksWorld) kingstonToronto() error {

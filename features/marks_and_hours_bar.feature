@@ -32,6 +32,16 @@ Feature: Letters for places, numbers only for driving days, and an hours bar
     And every other stop is marked with a letter
     And each day chip reads "d" and its day number
 
+  # todo: todo-roadtrip-ride-checkpoint-list-shows-d1-on-both-the-start-and-the-first-night
+  Scenario: A trip of several days gives its start a letter
+    # A trip document may flag the place the car leaves from as a day's end.
+    # It is still a place, not a night: it takes a letter, so d1 is printed once.
+    Given the active trip is two days and its document flags the start as a day's end
+    When anyone opens the home page
+    Then the first stop is marked "A"
+    And each day end is marked "d" and its day number, like "d1" and "d2"
+    And the map data carries the same marks
+
   Scenario: The hours start at the origin at 0
     Given the active trip is one day from Kingston to Toronto at 60 mph over 165 miles
     When anyone opens the home page
