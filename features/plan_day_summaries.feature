@@ -32,3 +32,14 @@ Feature: Plan summarises each day in words, and the map marks each night
   Scenario: The Plan map marks each night's end with its day badge and the rest as small dots; the Ride map no longer does
     Then the Plan map draws a night's end as its day badge with the town and the Ride and leg maps draw none
     And the Plan map draws the start and the milestones as small plain dots
+
+  # todo: todo-roadtrip-plan-page-days-list-should-show-trip-document-leg-names-not-day-n-on-synthetic-fixtures-and-the-hit-line-covers-day-pins
+  Scenario: A tap on a night's pin zooms the Plan map to that day, as its day row does
+    # The pin sits on top of the wide tap line of its day's road, so a tap on
+    # it used to open its popup and nothing else.
+    Given the active trip is two days
+    When anyone opens the Plan page
+    And the pin of night 1 is tapped on the Plan map
+    Then the Plan map is fitted to the road of day 1 and no other day
+    And the pin still opens its popup
+    And the button back to the whole trip is shown
