@@ -14,6 +14,10 @@ Feature: A tapped photo opens fitted to the screen
     Then the photo links to its viewer page
     And no link on the page goes straight to a full-size photo file
 
+  Scenario: A timeline photo says what it is to a screen reader
+    When a visitor opens the first leg's page
+    Then every photo on the page has alt text
+
   Scenario: The viewer shows the whole photo with a way back and the original
     When a visitor opens the photo's viewer page
     Then the viewer holds the photo with the fit-to-screen class

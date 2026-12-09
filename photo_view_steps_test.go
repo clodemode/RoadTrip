@@ -22,6 +22,8 @@ type photoViewWorld struct {
 var (
 	viewHrefRe  = regexp.MustCompile(`href="/photo/(\d+)"`)
 	rawMediaRe  = regexp.MustCompile(`href="/media/[^"]*"`)
+	imgTagRe    = regexp.MustCompile(`<img [^>]*>`)
+	altRe       = regexp.MustCompile(`alt="([^"]*)"`)
 	coordLikeRe = regexp.MustCompile(`-?\d{1,3}\.\d{3,}`)
 )
 
@@ -59,6 +61,21 @@ func initPhotoViewScenarios(sc *godog.ScenarioContext, p *postWorld) {
 		m := viewHrefRe.FindStringSubmatch(w.last.Body.String())
 		if m == nil || m[1] != fmt.Sprint(w.postID) {
 			return fmt.Errorf("no link to /photo/%d on the page", w.postID)
+		}
+		return nil
+	})
+	sc.Step(`^every photo on the page has alt text$`, func() error {
+		imgs := imgTagRe.FindAllString(w.last.Body.String(), -1)
+		if len(imgs) == 0 {
+			return fmt.Errorf("no photo on the page")
+		}
+		for _, img := range imgs {
+			if !strings.Contains(img, "/media/") {
+				continue
+			}
+			if m := altRe.FindStringSubmatch(img); m == nil || strings.TrimSpace(m[1]) == "" {
+				return fmt.Errorf("a photo has no alt text: %s", img)
+			}
 		}
 		return nil
 	})

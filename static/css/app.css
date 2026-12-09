@@ -346,10 +346,6 @@ body[data-leg="mammoth-lakes-to-san-jose"] { /* Mono Lake, Tioga, Central Valley
 .hero-sky .leg-chip a { background: #fff; color: var(--leg-ink); border-color: rgba(0, 0, 0, .14); }
 .hero-sky .leg-guide { background: #fff; border: 1px solid rgba(0, 0, 0, .14); border-radius: var(--ds-radius); }
 .hero-sky .leg-strip { padding-bottom: 0; }
-.cl-summary { margin: .1rem 0 .8rem; font-size: .95rem; }
-/* A 44px target that does not push its line apart: the padding is taken back
-   by the margin, so the tap area grows and the text keeps its line height. */
-.cl-summary a { display: inline-block; padding: .7rem 0; margin: -.7rem 0; font-weight: 700; }
 
 /* Leg pages: the same horizon as a thin band across the top, then plain paper. */
 .terrain-band { position: relative; overflow: hidden; margin-inline: calc(50% - 50vw);
