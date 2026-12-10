@@ -145,9 +145,9 @@
 
 {{define "post_card"}}
 <article class="post card kind-{{.Kind}}" id="post-{{.ID}}">
-  {{$pid := .ID}}{{with .Photo}}
+  {{$pid := .ID}}{{$title := .Title}}{{with .Photo}}
   <a class="post-photo" href="/photo/{{$pid}}">
-    <img src="/media/{{.ThumbPath}}" alt="" loading="lazy">
+    <img src="/media/{{.ThumbPath}}" alt="{{if $title}}{{$title}}{{else}}Photo from the drive{{end}}" loading="lazy">
   </a>
   {{end}}
   <div class="post-body">

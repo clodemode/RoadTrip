@@ -885,11 +885,6 @@ func (s *Store) fuzzPinsNearPrivate() error {
 	return nil
 }
 
-func (s *Store) rideCount() (n int) {
-	_ = s.db.QueryRow(`SELECT COUNT(*) FROM rides`).Scan(&n)
-	return
-}
-
 // --- time helpers ----------------------------------------------------------
 
 const utcLayout = time.RFC3339
